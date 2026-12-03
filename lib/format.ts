@@ -63,13 +63,16 @@ export function toCSV(rows: Record<string, unknown>[], headers: string[]): strin
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   return [headers.map(esc).join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join("\n");
 }
-export function download(name: string, text: string, mime = "text/csv") {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+export function download(name: string, data: BlobPart, mime = "text/csv") {
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
+  // Some browsers only save from a link that is in the page, and Safari can cancel a save whose address is released at once.
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export function nowISO(): string {

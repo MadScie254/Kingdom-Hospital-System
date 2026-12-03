@@ -8,7 +8,7 @@ Hospital management system for Kingdom Faith Based Hospital, Webuye. Next.js 16,
 | Clinical | Emergency, departments, doctors, patients (register, chart, payments, cases, catalogues, documents), appointments with calendar, prescriptions, dental with odontogram, clinical tools |
 | Diagnostics and wards | Laboratory worklist, result entry with reference ranges, analysis, printable report; bed board, admissions; ambulance |
 | Pharmacy and stores | Pharmacy dashboard, point of sale, medicines, inventory |
-| Finance | Invoice builder and document, payments, expenses, SHA claims, reports |
+| Finance | Invoice builder and document, payments, expenses, SHA claims, reports with an ageing report of unpaid invoices and Excel downloads |
 | Administration | Staff accounts, human resources, communications, settings |
 
 Connected workflows: an invoice creates its lab requests, discharge creates the inpatient invoice, a pharmacy sale reduces stock. SHA claims are not made from invoices: they start from a real SHA visit (see SHA and the DHA Health Information Exchange).
@@ -45,6 +45,15 @@ Roles: `admin`, `doctor`, `nurse`, `lab`, `pharmacy`, `reception`, `accounts`, `
 | Laboratory | Laboratory worklist, results and test catalogue |
 | Pharmacy | Medicines, point of sale, prescriptions, inventory |
 | General staff | Sign in only |
+
+## Reports, ageing and Excel
+
+Reports (administrator and accounts) has a financial summary, an ageing report, collections, expenses, doctor revenue and daily activity for any date range.
+
+* **Ageing** lists every invoice that is not a draft and not paid in full, grouped by how long it is past its due date: not yet due, 1 to 30, 31 to 60, 61 to 90 and over 90 days. It is always as at today (Nairobi time), whatever dates are set on the other tabs, and it counts from the due date, not the invoice date. An invoice due today is not late. The total is the dashboard's Outstanding balances and "past due" is the rule the billing screen uses, so the three screens agree. An invoice with no due date is counted from its issue date, and one whose patient record is missing shows as Unknown patient rather than dropping out.
+* **Excel.** Download Excel on the report tabs gives one workbook: summary, income by service area, expenses by category, every expense, collections by method, a payments ledger for matching against M Pesa and bank statements, doctor revenue, daily activity and both ageing sheets. On the Ageing tab it gives just the two ageing sheets. Money is stored as numbers and dates as dates, so Excel can sum, sort and filter them, and text is never turned into a formula. The file is built in the browser from the records the signed in role may already read, so there is no new server route and no new access: a role that cannot read consultations or lab requests does not get those columns.
+* **Code.** `lib/ageing.ts` and `lib/reports.ts` are plain functions that the screen and the workbook both use, so they cannot disagree. `lib/xlsx.ts` writes the .xlsx file itself with no library, which added about 17 KiB to the compressed Worker for the whole feature. Its tests unzip the output, check every CRC and parse every XML part.
+* **Label change.** The Income by service area column that used to be called Collected is now Paid so far. It is what has been paid on those invoices, which is not always the cash received in the date range (the Collected card and the Payments sheet are that).
 
 ## Email
 
@@ -202,7 +211,7 @@ npm run cf:deploy
 
 Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. The code reads columns that the schema adds, so deploying first would stop everyone signing in until the schema is applied. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. Set the secrets once with `npx wrangler secret put DATABASE_URL`, `npx wrangler secret put AUTH_SECRET` and `npx wrangler secret put CRON_SECRET`, and the three `DHA_` secrets described above when SHA credentials arrive.
 
-`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2 MiB compressed, inside the 3 MiB free plan limit.
+`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.8 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
 
 ## Before real patients
 
@@ -216,7 +225,7 @@ Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. 
 
 Cloudflare Workers free: 100,000 requests a day and 10 ms of CPU per request. Neon free: compute sleeps after 5 minutes idle so the first request after a quiet period is slower, 100 compute hours a month per project, 1 GB storage per project.
 
-The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image and the font it is 2.75 MiB (`npx wrangler deploy --dry-run` prints the number), so there is about 255 KiB left. Check the dry run before adding photos, and keep each one under 120 KB.
+The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font and the Excel writer it is 2.77 MiB (`npx wrangler deploy --dry-run` prints the number), so there is about 240 KiB left. Check the dry run before adding photos, and keep each one under 120 KB.
 
 ## Brand
 

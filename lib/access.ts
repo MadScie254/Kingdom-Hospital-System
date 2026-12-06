@@ -34,8 +34,8 @@ export const READ: Record<Role, "*" | CollectionName[]> = {
   admin: "*", doctor: CLINICAL, nurse: CLINICAL,
   lab: [...REF, "patients", "labOrders"],
   pharmacy: [...REF, "patients", "prescriptions", "pharmacySales", "inventory"],
-  reception: [...REF, "patients", "appointments", "emergencies", "invoices", "payments", "shaClaims", "admissions", "beds", "bookings", "ambulances", "documents"],
-  accounts: [...REF, "patients", "invoices", "payments", "expenses", "shaClaims", "pharmacySales", "admissions"],
+  reception: [...REF, "patients", "appointments", "emergencies", "invoices", "payments", "cashups", "shaClaims", "admissions", "beds", "bookings", "ambulances", "documents"],
+  accounts: [...REF, "patients", "invoices", "payments", "cashups", "expenses", "shaClaims", "pharmacySales", "admissions"],
   staff: REF,
 };
 export const WRITE: Record<Role, "*" | CollectionName[]> = {
@@ -48,10 +48,21 @@ export const WRITE: Record<Role, "*" | CollectionName[]> = {
   accounts: ["expenses"],
   staff: [],
 };
+/** Collections where some roles see only the rows they made. A cashier sees their own cash-ups, and finance sees all of them. */
+const OWN_ROWS: Partial<Record<CollectionName, { field: string; roles: Role[] }>> = {
+  cashups: { field: "cashierId", roles: ["reception"] },
+};
+/** The field that must hold the signed-in user's id for this role to see a row, or null when the role sees every row. */
+export const ownRowField = (role: Role | undefined, c: CollectionName): string | null => {
+  const o = OWN_ROWS[c];
+  return role && o && o.roles.includes(role) ? o.field : null;
+};
 export const ACTION_ROLES: Record<string, Role[]> = {
   "invoice.create": ["admin", "reception", "accounts"],
   "invoice.update": ["admin", "reception", "accounts"],
   "payment.record": ["admin", "reception", "accounts"],
+  "cashup.close": ["admin", "reception", "accounts"],
+  "cashup.approve": ["admin", "accounts"],
   "admission.admit": ["admin", "doctor", "nurse"],
   "admission.transfer": ["admin", "doctor", "nurse"],
   "admission.discharge": ["admin", "doctor", "nurse"],
@@ -108,6 +119,7 @@ const SCREENS: [string, Role[]][] = [
   ["/hr", ["admin"]],
   ["/staff", ["admin"]],
   ["/communications", ["admin"]],
+  ["/audit", ["admin", "accounts"]],
 ];
 export const canOpen = (role: Role | undefined, pathname: string) => {
   if (!role) return false;
@@ -126,8 +138,10 @@ export const ACCESS_ROWS: { label: string; path: string }[] = [
   { label: "Pharmacy and point of sale", path: "/pharmacy" },
   { label: "Invoices and recording payments", path: "/billing" },
   { label: "Payments register", path: "/patients/payments" },
+  { label: "Daily cash-up", path: "/billing/cash-up" },
   { label: "Expenses", path: "/billing/expenses" },
   { label: "SHA claims", path: "/sha" },
   { label: "Financial reports", path: "/reports" },
+  { label: "Audit trail, who changed what", path: "/audit" },
   { label: "Staff accounts and settings", path: "/staff" },
 ];

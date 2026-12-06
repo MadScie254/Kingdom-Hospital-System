@@ -119,6 +119,7 @@ const SCREENS: [string, Role[]][] = [
   ["/hr", ["admin"]],
   ["/staff", ["admin"]],
   ["/communications", ["admin"]],
+  ["/audit", ["admin", "accounts"]],
 ];
 export const canOpen = (role: Role | undefined, pathname: string) => {
   if (!role) return false;
@@ -141,5 +142,6 @@ export const ACCESS_ROWS: { label: string; path: string }[] = [
   { label: "Expenses", path: "/billing/expenses" },
   { label: "SHA claims", path: "/sha" },
   { label: "Financial reports", path: "/reports" },
+  { label: "Audit trail, who changed what", path: "/audit" },
   { label: "Staff accounts and settings", path: "/staff" },
 ];

@@ -9,7 +9,7 @@ Hospital management system for Kingdom Faith Based Hospital, Webuye. Next.js 16,
 | Diagnostics and wards | Laboratory worklist, result entry with reference ranges, analysis, printable report; bed board, admissions; ambulance |
 | Pharmacy and stores | Pharmacy dashboard, point of sale, medicines, inventory |
 | Finance | Invoice builder and document, payments, a daily cash-up for each cashier, expenses, SHA claims, reports with an ageing report of unpaid invoices and Excel downloads |
-| Administration | Staff accounts, human resources, communications, settings |
+| Administration | Staff accounts, human resources, communications, audit trail, settings |
 
 Connected workflows: an invoice creates its lab requests, discharge creates the inpatient invoice, a pharmacy sale reduces stock. SHA claims are not made from invoices: they start from a real SHA visit (see SHA and the DHA Health Information Exchange).
 
@@ -18,7 +18,7 @@ Connected workflows: an invoice creates its lab requests, discharge creates the 
 * **App:** Next.js on Cloudflare Workers through the OpenNext adapter.
 * **Data:** Neon Postgres, database `kingdom_hospital`, role `kingdom_app`. Each record type is a table of JSON documents (`db/schema.sql`). Numbers that must never repeat (patient record numbers, invoice numbers, SHA claim numbers), one active admission per bed and patient, and non negative stock are enforced by the database.
 * **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie, five failed attempts lock an email for 15 minutes. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
-* **API:** `/api/data` loads everything for the signed in user, `/api/records/*` creates, updates and deletes, `/api/actions/*` runs workflows that need several changes at once (invoice, payment, admit, transfer, discharge, pharmacy sale), `/api/hie/*` talks to SHA. Invoices, payments and SHA claims can only change through those workflows. Every change is written to `audit_log` with the user's email.
+* **API:** `/api/data` loads everything for the signed in user, `/api/records/*` creates, updates and deletes, `/api/actions/*` runs workflows that need several changes at once (invoice, payment, admit, transfer, discharge, pharmacy sale), `/api/hie/*` talks to SHA. Invoices, payments and SHA claims can only change through those workflows. Every change is written to `audit_log` with the user's email, in the same transaction as the change, and `/api/audit` reads it back for the Audit trail screen.
 
 ## Public homepage
 
@@ -38,10 +38,10 @@ Roles: `admin`, `doctor`, `nurse`, `lab`, `pharmacy`, `reception`, `accounts`, `
 
 | Role | Can use |
 | --- | --- |
-| Administrator | Everything, including staff accounts, settings and email |
+| Administrator | Everything, including staff accounts, the audit trail, settings and email |
 | Doctor, nurse | Patients, consultations, appointments, emergency, dental, laboratory requests, wards, prescriptions (doctors write them). They can check a patient's SHA cover from the patient record. No invoices, payments, expenses or SHA claims |
 | Front desk | Registering patients, appointments, admissions desk, invoices, recording payments, closing their own daily cash-up, SHA claims. No clinical notes |
-| Accounts | Invoices, payments, daily cash-ups (close their own, approve other people's), expenses, SHA claims, reports. No patient clinical records |
+| Accounts | Invoices, payments, daily cash-ups (close their own, approve other people's), expenses, SHA claims, reports, and the money part of the audit trail. No patient clinical records |
 | Laboratory | Laboratory worklist, results and test catalogue |
 | Pharmacy | Medicines, point of sale, prescriptions, inventory |
 | General staff | Sign in only |
@@ -64,6 +64,17 @@ At the end of a shift a cashier opens **Billing, Cash-up**, counts the cash in t
 * **What counts.** Payments recorded at the billing desk since cash-ups were introduced carry the cashier's name: Record payment, and the deposit taken when an invoice is made. Payments from before that have no cashier on them, belong to nobody and are never part of a cash-up. Pharmacy point of sale sales are not billing desk payments and are not included. There is no opening float, no payout from the drawer and no count by note and coin in this version.
 * **How it stays honest.** Closing is one database statement: it locks the cashier's open payments, adds them up, writes the cash-up, marks exactly those payments and writes the audit entry, so a payment cannot be counted twice or slip in between the total and the mark, and two closes at the same moment cannot take the same payment. If anything is refused, nothing is marked. A cash-up that fails after its number was drawn can leave a gap in the numbers. The Payments sheet of the Reports Excel download also shows who received each payment. The rules are in `lib/cashup.ts`, the workflows in `lib/server/actions.ts`, and `lib/access.ts` says who may close and who may approve.
 * **Before deploying.** This adds the `cashups` table and the `cashup_no_seq` sequence to `db/schema.sql`. Run `npm run db:apply` first, then deploy, or every screen that loads data stops working until the schema catches up.
+
+## Audit trail
+
+**Administration, Audit trail** answers who changed what, and when. Every change the system makes to a record is written to `audit_log` with the person's email, in the same database transaction as the change, so a change and its entry stand or fall together. This screen reads them back.
+
+* **Who sees what.** The administrator sees every entry. Accounts sees only the money entries: invoices, payments, cash-ups, expenses, the service price list, pharmacy sales and SHA claims. The server decides this, not the screen. `GET /api/audit` answers only those two roles, and for accounts it sets the area to money itself, whatever area the request names. Every other role is refused and the screen shows them No access. The trail is not part of `/api/data`, so it is never loaded for people who do not open it.
+* **What the screen does.** Entries run newest first, grouped by day, with who did it (name and email), what they did in plain words, which record it was and the time in Nairobi time. Invoices, cash-ups and patients link to the record. It opens on the last 7 days and can be narrowed by dates, by area (money, patients and care, staff and access, other; the administrator only), by a search over name, email, invoice number and action, and by one person (click their name). Older entries come 100 at a time with Show older entries, continuing from the oldest entry on screen, so entries arriving in the meantime cannot shift the page.
+* **Excel.** Download Excel gives the entries that match what is on screen, the newest 5,000 at most, with the filters written at the top of the sheet. If more than 5,000 match, the sheet and the message say so and how many there are. It is built in the browser from pages of 500 that the same route serves, so there is no export route of its own, and if any page fails the download fails rather than hand over a file with a hole in it.
+* **What it does not hold.** An entry says who did what to which record and when. It does not keep the old and new values, so it cannot show what a field was changed from. Looking at a record is not logged, only changes. The nightly backup carries the last 90 days of the trail, and `npm run db:clear` empties it along with the sample data.
+* **Code.** `lib/audit-trail.ts` has the wording, the areas, who sees what and the Excel sheet. `lib/audit-filters.ts` has the filters, the address the screen asks for and the export loop. `lib/server/audit-read.ts` parses the request strictly (a bad date, area or limit is a 400 with a message, never ignored) and holds the SQL, and `app/api/audit/route.ts` is the route. Postgres works out each entry's Nairobi day and time, so the server's own time zone cannot move an entry onto the wrong day.
+* **Before deploying.** This adds no table and no column, so there is nothing to apply: it reads the `audit_log` that already exists.
 
 ## Email
 
@@ -221,7 +232,7 @@ npm run cf:deploy
 
 Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. The code reads columns that the schema adds, so deploying first would stop everyone signing in until the schema is applied. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. Set the secrets once with `npx wrangler secret put DATABASE_URL`, `npx wrangler secret put AUTH_SECRET` and `npx wrangler secret put CRON_SECRET`, and the three `DHA_` secrets described above when SHA credentials arrive.
 
-`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.85 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
+`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.86 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
 
 ## Before real patients
 
@@ -235,7 +246,7 @@ Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. 
 
 Cloudflare Workers free: 100,000 requests a day and 10 ms of CPU per request. Neon free: compute sleeps after 5 minutes idle so the first request after a quiet period is slower, 100 compute hours a month per project, 1 GB storage per project.
 
-The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer and the cash-up screens it is 2916 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 155 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
+The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer, the cash-up screens and the audit trail it is 2933 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 139 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
 
 ## Brand
 

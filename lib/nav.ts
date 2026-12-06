@@ -1,5 +1,5 @@
 import { canOpen, type Role } from "./access";
-import { Activity, Ambulance, BarChart3, BedDouble, Building2, CalendarDays, ClipboardList, FlaskConical, HeartPulse, LayoutDashboard, Mail, Pill, Receipt, Settings, ShieldCheck, Siren, Stethoscope, Users, UserCog, Package, Smile, ScanLine, UserCheck, type LucideIcon } from "lucide-react";
+import { Activity, Ambulance, BarChart3, BedDouble, Building2, CalendarDays, ClipboardList, FlaskConical, HeartPulse, LayoutDashboard, Mail, Pill, Receipt, Settings, ShieldCheck, Siren, Stethoscope, Users, UserCog, Package, Smile, ScanLine, UserCheck, ScrollText, type LucideIcon } from "lucide-react";
 
 export type NavItem = { label: string; href: string; icon: LucideIcon; children?: { label: string; href: string }[] };
 export type NavGroup = { heading: string; items: NavItem[] };
@@ -54,6 +54,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: "Human resources", href: "/hr", icon: UserCog, children: [{ label: "Staff", href: "/hr" }, { label: "Nurses", href: "/hr/nurses" }, { label: "Attendance", href: "/hr/attendance" }] },
       { label: "Staff accounts", href: "/staff", icon: UserCheck },
+      { label: "Audit trail", href: "/audit", icon: ScrollText },
       { label: "Communications", href: "/communications", icon: Mail },
       { label: "Settings", href: "/settings", icon: Settings },
     ],

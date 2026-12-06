@@ -1,6 +1,6 @@
 import { canRead, settingsFor, type Role } from "@/lib/access";
 import { COLLECTIONS } from "@/lib/collections";
-import { rowsOf, sql, tbl } from "@/lib/server/db";
+import { readCollection, rowsOf, sql } from "@/lib/server/db";
 import { handle, HttpError, ok, requireUser } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export const GET = handle(async (req) => {
   const res = await s.transaction([
     s.query(`select id, email, name, role, departments, position, must_change as "mustChange" from app_users where id = $1 and active and status = 'active' and role = $2 and coalesce(session_version, 0) = $3`, [u.uid, u.role, u.sv]),
     s.query(admin ? `select count(*)::int as n from app_users where status = 'pending'` : `select 0 as n`),
-    ...cols.map((c) => s.query(`select id, data from ${tbl(c)} order by created_at desc, id desc`)),
+    ...cols.map((c) => readCollection(s, u.role as Role, u.uid, c)),
   ]);
   const user = res[0][0];
   if (!user) throw new HttpError(401, "Your account has changed. Sign in again.");

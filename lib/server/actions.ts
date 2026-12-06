@@ -1,4 +1,6 @@
 import { invoiceTotals, statusFor } from "../billing";
+import { canApprove, parseCounted, variance } from "../cashup";
+import { kes } from "../format";
 import type { Session } from "./auth";
 import { audit, auditLast, guard, NOW_EAT, TODAY_EAT, rowOf, rowsOf, type Sql } from "./db";
 import { HttpError } from "./http";
@@ -48,7 +50,7 @@ const invoiceCreate: Action = async (s, u, b) => {
   const qs = [guard(s, u), s.query(`insert into invoices (data) values ($1::jsonb || jsonb_build_object('no', 'INV' || lpad(nextval('invoice_no_seq')::text, 4, '0'))) returning id, data`, [JSON.stringify(inv)])];
   if (paid > 0) {
     names.push("payments");
-    qs.push(s.query(`insert into payments (data) values (jsonb_build_object('invoiceNo', ${NO}, 'patientId', $1::int, 'date', ${TODAY_EAT}, 'amount', $2::numeric, 'method', $3::text, 'reference', $4::text)) returning id, data`, [inv.patientId, paid, inv.method, str(b.reference, 60) || (inv.method === "Cash" ? "Counter receipt" : "Not recorded")]));
+    qs.push(s.query(`insert into payments (data) values (jsonb_build_object('invoiceNo', ${NO}, 'patientId', $1::int, 'date', ${TODAY_EAT}, 'amount', $2::numeric, 'method', $3::text, 'reference', $4::text, 'receivedById', $5::int, 'receivedBy', $6::text)) returning id, data`, [inv.patientId, paid, inv.method, str(b.reference, 60) || (inv.method === "Cash" ? "Counter receipt" : "Not recorded"), u.uid, u.name]));
   }
   if (labIds.length) {
     names.push("labOrders");
@@ -92,7 +94,7 @@ const paymentRecord: Action = async (s, u, b) => {
          from invoices where data->>'no' = $1 and data->>'status' <> 'Draft' for update
        ), pay as (
          insert into payments (data)
-         select jsonb_build_object('invoiceNo', $1::text, 'patientId', (inv.data->>'patientId')::int, 'date', ${TODAY_EAT}, 'amount', least($2::numeric, inv.total - inv.paid), 'method', $3::text, 'reference', $4::text)
+         select jsonb_build_object('invoiceNo', $1::text, 'patientId', (inv.data->>'patientId')::int, 'date', ${TODAY_EAT}, 'amount', least($2::numeric, inv.total - inv.paid), 'method', $3::text, 'reference', $4::text, 'receivedById', $5::int, 'receivedBy', $6::text)
          from inv where inv.total - inv.paid > 0 returning id, data
        ), upd as (
          update invoices i set updated_at = now(), data = i.data || jsonb_build_object(
@@ -102,7 +104,7 @@ const paymentRecord: Action = async (s, u, b) => {
          from inv, pay where i.id = inv.id returning i.id, i.data
        )
        select (select to_jsonb(upd) from upd) as invoice, (select to_jsonb(pay) from pay) as payment`,
-      [no, amount, method, reference],
+      [no, amount, method, reference, u.uid, u.name],
     ),
     audit(s, u.email, "payment.record", "invoices", no),
   ]);
@@ -203,10 +205,92 @@ const pharmacySale: Action = async (s, u, b) => {
   return { changes: { medicines: rowsOf(r.medicines), pharmacySales: [rowOf(r.sale)] } };
 };
 
+/** A payment method as the cash-up reads it: Cash however it was typed, a blank method as Other. Keep in step with methodOf in lib/cashup.ts. */
+const METHOD_SQL = `case when lower(btrim(coalesce(data->>'method', ''))) = 'cash' then 'Cash' when btrim(coalesce(data->>'method', '')) = '' then 'Other' else btrim(data->>'method') end`;
+
+/**
+ * One statement does the whole close, so there is no moment when a payment can slip between the total and the marker.
+ * It locks the cashier's payments that are not in a cash-up (a second close waits, then finds none), adds them up, writes the
+ * cash-up only if there is something to close and the note covers any difference, marks exactly those payments, and writes the
+ * audit entry. If nothing is written, the caller reads open_count and expected_cash to say why.
+ */
+const CLOSE_SQL = `
+  with open_p as materialized (
+    select id, data from payments where data->>'receivedById' = ($1::int)::text and data->>'cashupId' is null order by id for update
+  ), lines as (
+    select id, ${METHOD_SQL} as method, coalesce((data->>'amount')::numeric, 0) as amount, data->>'date' as day from open_p
+  ), agg as (
+    select count(*)::int as n, coalesce(sum(amount), 0) as expected, coalesce(sum(amount) filter (where method = 'Cash'), 0) as cash, min(day) as first_day, max(day) as last_day from lines
+  ), by_method as (
+    select coalesce(jsonb_object_agg(method, amount), '{}'::jsonb) as j from (select method, sum(amount) as amount from lines group by method) m
+  ), ins as (
+    insert into cashups (data)
+    select jsonb_build_object(
+      'no', 'CU' || lpad(nextval('cashup_no_seq')::text, 4, '0'), 'cashierId', $1::int, 'cashier', $2::text,
+      'date', ${TODAY_EAT}, 'closedAt', ${NOW_EAT}, 'from', agg.first_day, 'to', agg.last_day, 'count', agg.n, 'byMethod', by_method.j,
+      'expected', agg.expected, 'expectedCash', agg.cash, 'countedCash', $3::numeric, 'variance', $3::numeric - agg.cash,
+      'note', $4::text, 'status', 'Closed')
+    from agg, by_method
+    where agg.n > 0 and ($3::numeric = agg.cash or $4::text <> '')
+    returning id, data
+  ), mark as (
+    update payments p set data = p.data || jsonb_build_object('cashupId', ins.id), updated_at = now()
+    from lines l, ins where p.id = l.id
+    returning p.id, p.data
+  ), aud as (
+    insert into audit_log (actor, action, collection, record_id) select $5::text, 'cashup.close', 'cashups', ins.data->>'no' from ins returning 1
+  )
+  select (select to_jsonb(ins) from ins) as cashup,
+         (select coalesce(jsonb_agg(to_jsonb(mark) order by mark.id), '[]'::jsonb) from mark) as payments,
+         (select n from agg) as open_count, (select cash from agg) as expected_cash`;
+
+const cashupClose: Action = async (s, u, b) => {
+  const counted = parseCounted(b.countedCash);
+  if (counted === null) throw new HttpError(400, "Enter the cash you counted, as an amount like 41,500. Use 0 if the drawer is empty.");
+  const note = str(b.note, 300).trim();
+  const [, rows] = await s.transaction([guard(s, u), s.query(CLOSE_SQL, [u.uid, u.name, counted, note, u.email])]);
+  const r = rows[0];
+  if (r?.cashup) {
+    const cashup = rowOf(r.cashup);
+    return { changes: { cashups: [cashup], payments: rowsOf(r.payments) }, result: { no: cashup.no } };
+  }
+  if (!r || !Number(r.open_count)) throw new HttpError(409, "Nothing to cash up. No payments are recorded under your name since your last cash-up.");
+  const expected = Number(r.expected_cash) || 0;
+  throw new HttpError(400, `${variance(expected, counted).label}. The cash expected is ${kes(expected)} and you counted ${kes(counted)}. Write a note to say why, then close again.`);
+};
+
+const cashupApprove: Action = async (s, u, b) => {
+  const id = int(b.id, "cash-up");
+  const [cur] = await s.query(`select id, data from cashups where id = $1`, [id]);
+  if (!cur) throw new HttpError(404, "Cash-up not found.");
+  const can = canApprove(rowOf(cur as any), u.uid);
+  if (!can.ok) throw new HttpError(can.why === "own" ? 403 : 409, can.reason);
+  const [, rows] = await s.transaction([
+    guard(s, u),
+    s.query(
+      `with upd as (
+         update cashups set data = data || jsonb_build_object('status', 'Approved', 'approvedById', $2::int, 'approvedBy', $3::text, 'approvedAt', ${NOW_EAT}), updated_at = now()
+         where id = $1 and data->>'status' = 'Closed' and data->>'cashierId' <> ($2::int)::text
+         returning id, data
+       ), aud as (
+         insert into audit_log (actor, action, collection, record_id) select $4::text, 'cashup.approve', 'cashups', upd.data->>'no' from upd returning 1
+       )
+       select (select to_jsonb(upd) from upd) as cashup`,
+      [id, u.uid, u.name, u.email],
+    ),
+  ]);
+  const r = rows[0];
+  if (!r?.cashup) throw new HttpError(409, "This cash-up could not be approved. Someone may have approved it a moment ago.");
+  const cashup = rowOf(r.cashup);
+  return { changes: { cashups: [cashup] }, result: { no: cashup.no } };
+};
+
 export const ACTIONS: Record<string, Action> = {
   "invoice.create": invoiceCreate,
   "invoice.update": invoiceUpdate,
   "payment.record": paymentRecord,
+  "cashup.close": cashupClose,
+  "cashup.approve": cashupApprove,
   "admission.admit": admit,
   "admission.transfer": transfer,
   "admission.discharge": discharge,

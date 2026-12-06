@@ -18,6 +18,7 @@ const TEXT: Partial<Record<CollectionName, string[]>> = {
   prescriptions: ["date"],
   pharmacySales: ["date"],
   payments: ["invoiceNo", "date", "method"],
+  cashups: ["no", "date", "cashier", "status"],
   expenses: ["date", "description", "category"],
   emergencies: ["type", "description", "status", "priority", "arrived"],
   admissions: ["admittedAt", "diagnosis", "status"],

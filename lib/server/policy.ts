@@ -9,7 +9,7 @@ export const AUTO_NUMBER: Partial<Record<CollectionName, { key: string; sql: str
   shaClaims: { key: "claimNo", sql: SHA_CLAIM_NO_SQL },
 };
 /** Money records change only through the billing workflows, which check balances and totals. SHA claims change only through the SHA integration, so their status always comes from SHA. */
-export const ACTION_ONLY = new Set<CollectionName>(["invoices", "payments", "shaClaims"]);
+export const ACTION_ONLY = new Set<CollectionName>(["invoices", "payments", "cashups", "shaClaims"]);
 export const PROTECTED_KEYS = ["id", "mrn", "no", "claimNo"];
 
 export function parseCollection(v: string): CollectionName {

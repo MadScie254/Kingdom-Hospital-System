@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { ownRowField, type Role } from "../access";
 import { TABLE, type CollectionName, type Row } from "../collections";
 
 export const sql = () => {
@@ -10,6 +11,13 @@ export type Sql = ReturnType<typeof sql>;
 
 /** Quoted table name for a whitelisted collection. */
 export const tbl = (c: CollectionName) => `"${TABLE[c]}"`;
+/** The query that reads one whole collection for a signed-in user. Where a role may see only the rows it made, the query carries that limit. */
+export const readCollection = (s: Sql, role: Role, uid: number, c: CollectionName) => {
+  const own = ownRowField(role, c);
+  return own
+    ? s.query(`select id, data from ${tbl(c)} where data->>$1::text = $2::text order by created_at desc, id desc`, [own, String(uid)])
+    : s.query(`select id, data from ${tbl(c)} order by created_at desc, id desc`);
+};
 export const rowOf = (r: { id: number; data: Record<string, any> }): Row => ({ ...r.data, id: r.id });
 export const rowsOf = (list: any): Row[] => (Array.isArray(list) ? list.map(rowOf) : []);
 

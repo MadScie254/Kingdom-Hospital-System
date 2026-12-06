@@ -20,7 +20,7 @@ const d = {
   ],
   payments: [
     { id: 1, invoiceNo: "INV0001", patientId: 1, date: "2026-11-20", amount: 2250, method: "M Pesa", reference: "SLK1A2B3C4" },
-    { id: 2, invoiceNo: "INV0002", patientId: 2, date: "2026-11-26", amount: 1000, method: "Cash", reference: "Counter receipt" },
+    { id: 2, invoiceNo: "INV0002", patientId: 2, date: "2026-11-26", amount: 1000, method: "Cash", reference: "Counter receipt", receivedById: 7, receivedBy: "Jane Wanjiru" },
     { id: 3, invoiceNo: "INV0003", patientId: 1, date: "2026-10-02", amount: 500, method: "Cash", reference: "Counter receipt" },
   ],
   expenses: [
@@ -126,7 +126,14 @@ test("the spreadsheet's totals match the report the screen shows", () => {
 test("payments are listed one by one, oldest first, with the patient and the reference to check against a statement", () => {
   const rows = sheet(reportSheets(d, opts), "Payments").rows;
   assert.deepEqual(rows.map((r) => r.date), ["2026-11-20", "2026-11-26"]);
-  assert.deepEqual(rows[0], { date: "2026-11-20", invoice: "INV0001", patient: "Wanjiru Njeri", method: "M Pesa", reference: "SLK1A2B3C4", amount: 2250 });
+  assert.deepEqual(rows[0], { date: "2026-11-20", invoice: "INV0001", patient: "Wanjiru Njeri", method: "M Pesa", reference: "SLK1A2B3C4", receivedBy: "", amount: 2250 });
+});
+
+test("a payment taken at the desk names the cashier who took it, and one from before cash-ups names nobody", () => {
+  const payments = sheet(reportSheets(d, opts), "Payments");
+  assert.deepEqual(payments.columns.map((c) => c.key), ["date", "invoice", "patient", "method", "reference", "receivedBy", "amount"]);
+  assert.equal(payments.columns.find((c) => c.key === "receivedBy")!.header, "Received by");
+  assert.deepEqual(payments.rows.map((r) => r.receivedBy), ["", "Jane Wanjiru"]);
 });
 
 test("commission is worked out at the rate on the screen", () => {

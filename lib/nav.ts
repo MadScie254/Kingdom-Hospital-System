@@ -44,7 +44,7 @@ export const NAV: NavGroup[] = [
   {
     heading: "Finance",
     items: [
-      { label: "Billing", href: "/billing", icon: Receipt, children: [{ label: "Invoices", href: "/billing" }, { label: "New invoice", href: "/billing/new" }, { label: "Service items", href: "/billing/items" }, { label: "Expenses", href: "/billing/expenses" }] },
+      { label: "Billing", href: "/billing", icon: Receipt, children: [{ label: "Invoices", href: "/billing" }, { label: "New invoice", href: "/billing/new" }, { label: "Service items", href: "/billing/items" }, { label: "Cash-up", href: "/billing/cash-up" }, { label: "Expenses", href: "/billing/expenses" }] },
       { label: "SHA claims", href: "/sha", icon: ShieldCheck },
       { label: "Reports", href: "/reports", icon: BarChart3 },
     ],

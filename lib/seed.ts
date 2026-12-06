@@ -260,6 +260,7 @@ export function buildSeed(): DB {
 
   // SHA claims are only ever created by a real SHA visit, with statuses that SHA reports. Demo data has none.
   const shaClaims: Row[] = [];
+  const cashups: Row[] = [];
 
   const holidays = mk([
     { doctorId: 7, from: day(-10), to: day(10), reason: "Annual leave" }, { doctorId: 1, from: day(18), to: day(24), reason: "Conference, Mombasa" }, { doctorId: 3, from: day(3), to: day(3), reason: "Personal day" }, { doctorId: 4, from: day(30), to: day(37), reason: "Annual leave" },
@@ -297,5 +298,5 @@ export function buildSeed(): DB {
   ]);
   const attendance = mk(staff.map((st, i) => ({ staffId: st.id, date: ANCHOR, checkIn: `0${7 + (i % 2)}:${pick(["02", "15", "28", "41", "55"])}`, checkOut: i % 4 === 0 ? "" : `${16 + (i % 3)}:${pick(["05", "30", "48"])}`, status: st.status === "On leave" ? "On leave" : i % 7 === 3 ? "Late" : "Present" })));
 
-  return { settings, departments, doctors, nurses, staff, patients, visits, appointments, emergencies, prescriptions, medicines, inventory, labCatalog, labOrders, beds, admissions, services, invoices, payments, expenses, pharmacySales, ambulances, bookings, dental, shaClaims, holidays, schedules, symptoms, diagnoses: dx, treatments, advice, documents, templates, imaging, plans, attendance };
+  return { settings, departments, doctors, nurses, staff, patients, visits, appointments, emergencies, prescriptions, medicines, inventory, labCatalog, labOrders, beds, admissions, services, invoices, payments, cashups, expenses, pharmacySales, ambulances, bookings, dental, shaClaims, holidays, schedules, symptoms, diagnoses: dx, treatments, advice, documents, templates, imaging, plans, attendance };
 }

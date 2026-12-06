@@ -129,7 +129,7 @@ export function reportSheets(d: ReportData, o: SheetOptions): Sheet[] {
     .map((e) => ({ date: e.date, description: e.description, category: e.category, method: e.method, amount: cents(e.amount) }));
   const methodRows: Sheet["rows"] = r.methods.map((m) => ({ method: m.m, payments: m.n, amount: cents(m.amt) }));
   const paymentRows: Sheet["rows"] = [...r.pays].sort((x, y) => x.date.localeCompare(y.date) || x.id - y.id)
-    .map((p) => ({ date: p.date, invoice: p.invoiceNo, patient: who.get(p.patientId) ?? "Unknown patient", method: p.method, reference: p.reference, amount: cents(p.amount) }));
+    .map((p) => ({ date: p.date, invoice: p.invoiceNo, patient: who.get(p.patientId) ?? "Unknown patient", method: p.method, reference: p.reference, receivedBy: p.receivedBy || "", amount: cents(p.amount) }));
   const doctorRows: Sheet["rows"] = r.docs.map((x) => ({ doctor: x.x.name, specialty: x.x.specialty, invoices: x.n, billed: cents(x.billed), commission: cents(x.billed * (rate / 100)) }));
   const dayRows: Sheet["rows"] = r.days.map((x) => ({ date: x.dt, invoices: x.inv, payments: x.pays, collected: cents(x.collected), expenses: cents(x.expense), visits: x.visits, labs: x.labs, admissions: x.admits }));
   const show = o.clinical ?? { visits: true, labs: true, admissions: true };
@@ -191,7 +191,7 @@ export function reportSheets(d: ReportData, o: SheetOptions): Sheet[] {
       ...base, name: "Payments", subtitle: sub("Every payment received, to check against M-Pesa and bank statements"),
       columns: [
         { header: "Date", key: "date", type: "date" }, { header: "Invoice", key: "invoice" }, { header: "Patient", key: "patient", width: 28 },
-        { header: "Method", key: "method", width: 14 }, { header: "Reference", key: "reference", width: 22 }, { header: "Amount", key: "amount", type: "money" },
+        { header: "Method", key: "method", width: 14 }, { header: "Reference", key: "reference", width: 22 }, { header: "Received by", key: "receivedBy", width: 24 }, { header: "Amount", key: "amount", type: "money" },
       ],
       rows: paymentRows, totals: { date: "Total", amount: totalOf(paymentRows, "amount") },
     },

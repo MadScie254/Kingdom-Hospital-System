@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Search, X } from "lucide-react";
+import { Download, Search, ShieldCheck, X } from "lucide-react";
 import { Badge, Empty, Field, PageHeader, clsx, toast } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
-import { AREA_KEYS, AREA_LABEL, actorLabel, areaOf, auditScope, auditSheets, describeAudit, groupByDay, recordRef, type AreaKey, type AuditEntry } from "@/lib/audit-trail";
+import { AREA_KEYS, AREA_LABEL, actorLabel, areaOf, auditScope, auditSheets, changeLines, changeTitle, describeAudit, groupByDay, integrityMessage, recordRef, type AreaKey, type AuditChange, type AuditEntry, type Integrity } from "@/lib/audit-trail";
 import { EXPORT_MAX, EXPORT_PAGE, RANGES, auditQueryString, collectAudit, dayHeading, defaultFilters, filtersNote, rangeDates, rangeOf, summaryLine, type AuditFilters, type AuditPage } from "@/lib/audit-filters";
 import { ANCHOR, download, fmtDateTime, fmtTime, group, nowISO } from "@/lib/format";
 import { loadAll, useDB, useUser } from "@/lib/store";
@@ -29,6 +29,8 @@ export default function Page() {
   const [retry, setRetry] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [preparing, setPreparing] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [integrity, setIntegrity] = useState<Integrity | null>(null);
   const latest = useRef(0);
 
   const backwards = !!filters.from && !!filters.to && filters.from > filters.to;
@@ -83,6 +85,21 @@ export default function Page() {
     }
   }
 
+  async function checkTrail() {
+    if (checking) return;
+    setChecking(true);
+    setIntegrity(null);
+    try {
+      setIntegrity(await api<Integrity>("/api/audit/verify"));
+    } catch (e) {
+      toast(oops(e));
+      checkSignedIn(e);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const answer = integrity && integrityMessage(integrity);
   const days = useMemo(() => (list ? groupByDay(list.entries) : []), [list]);
   const range = rangeOf(filters.from, filters.to, ANCHOR);
   const narrowed = !!filters.area || !!filters.q || !!filters.who;
@@ -95,13 +112,24 @@ export default function Page() {
     <div>
       <PageHeader title="Audit trail"
         description={scope === "money"
-          ? "Every change to invoices, payments, cash-ups, expenses, service items, pharmacy sales and SHA claims: who did it, when, and to which record."
-          : "Every change anyone makes in the system: who did it, when, and to which record."}
+          ? "Every change to invoices, payments, cash-ups, expenses, service items, pharmacy sales and SHA claims: who did it, when, and the values before and after."
+          : "Every change anyone makes, with the values before and after, and who signed in, opened a patient's record or downloaded a file."}
         actions={
-          <button className="btn btn-secondary" onClick={exportExcel} disabled={preparing !== null || status !== "ready" || !list || list.total === 0}>
-            <Download size={15} />{preparing === null ? "Download Excel" : `Preparing ${group(preparing, 0)} entries`}
-          </button>
+          <>
+            {scope === "all" && (
+              <button className="btn btn-secondary" onClick={checkTrail} disabled={checking}>
+                <ShieldCheck size={15} />{checking ? "Checking" : "Check the trail"}
+              </button>
+            )}
+            <button className="btn btn-secondary" onClick={exportExcel} disabled={preparing !== null || status !== "ready" || !list || list.total === 0}>
+              <Download size={15} />{preparing === null ? "Download Excel" : `Preparing ${group(preparing, 0)} entries`}
+            </button>
+          </>
         } />
+
+      {answer && (
+        <p role={answer.ok ? "status" : "alert"} className={clsx("card no-print mb-5 px-4 py-3 text-[13px] font-medium sm:px-5", answer.ok ? "text-ok" : "text-bad")}>{answer.text}</p>
+      )}
 
       <section className="card no-print mb-5" aria-label="Filters">
         <div className="space-y-3 p-4">
@@ -129,7 +157,7 @@ export default function Page() {
               <Field label="Search">
                 <span className="relative block">
                   <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
-                  <input type="search" className="input pl-9" placeholder="Name, email, invoice or action" maxLength={80} value={typed}
+                  <input type="search" className="input pl-9" placeholder="Name, email, invoice, action or address" maxLength={80} value={typed}
                     onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") setFilters((f) => ({ ...f, q: typed.trim() })); }} />
                 </span>
               </Field>
@@ -191,7 +219,7 @@ export default function Page() {
             )}
           </>
         )}
-        <p className="px-4 py-3 text-xs text-muted sm:px-5">This list records who did what, and when. It does not keep the values from before and after a change, and looking at a record is not logged.</p>
+        <p className="px-4 py-3 text-xs text-muted sm:px-5">Nothing on this list can be edited or removed. For a changed record it keeps the values from before and after. Signing in and out, opening a patient's record and downloading a file are recorded too.</p>
       </section>
     </div>
   );
@@ -208,6 +236,8 @@ function Row({ e, onWho }: { e: AuditEntry; onWho: (actor: string) => void }) {
       </div>
       <div className="col-start-2 min-w-0 sm:col-start-auto">
         <span title={e.action}>{describeAudit(e)}</span>{" "}<Badge tone={AREA_TONE[area]} plain>{AREA_LABEL[area]}</Badge>
+        {e.detail && <div className="truncate text-xs text-muted">{e.detail}</div>}
+        {!!e.changes?.length && <Changes changes={e.changes} />}
       </div>
       {ref.text && (
         <div className="col-start-2 min-w-0 break-words sm:col-start-auto">
@@ -215,5 +245,31 @@ function Row({ e, onWho }: { e: AuditEntry; onWho: (actor: string) => void }) {
         </div>
       )}
     </li>
+  );
+}
+
+/** The values behind an entry, closed until asked for. */
+function Changes({ changes }: { changes: AuditChange[] }) {
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-xs font-medium text-brand">What changed</summary>
+      <div className="mt-2 space-y-2">
+        {changes.map((c, i) => (
+          <div key={i} className="rounded-lg border border-line-2 bg-surface p-2.5 text-xs">
+            <div className="font-semibold">{changeTitle(c)} <span className="font-normal text-muted">{c.op === "create" ? "added" : c.op === "delete" ? "removed" : "changed"}</span></div>
+            <dl className="mt-1 space-y-0.5">
+              {changeLines(c).map((l) => (
+                <div key={l.field} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2">
+                  <dt className="break-words text-muted">{l.field}</dt>
+                  <dd className="break-words">
+                    {c.op === "update" ? <><del className="text-muted">{l.before}</del> <span aria-hidden>→</span> <ins className="font-medium no-underline">{l.after}</ins></> : l.after ?? l.before}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

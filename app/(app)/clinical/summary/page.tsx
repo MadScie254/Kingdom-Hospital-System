@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AlertTriangle, Printer } from "lucide-react";
+import { usePatientView } from "@/components/use-patient-view";
 import { useDB, useLookup } from "@/lib/store";
 import { Empty, Field, PageHeader } from "@/components/ui";
 import { DocFooter, DocHeader } from "@/components/documents";
@@ -14,6 +15,7 @@ export default function Summary() {
   const L = useLookup();
   const [pid, setPid] = useState("");
   const p = d.patients.find((x) => x.id === Number(pid));
+  usePatientView(p?.id, "summary");
   const visits = p ? d.visits.filter((v) => v.patientId === p.id).sort((a, b) => b.date.localeCompare(a.date)) : [];
   const labs = p ? d.labOrders.filter((o) => o.patientId === p.id && o.status === "Released").sort((a, b) => b.orderedAt.localeCompare(a.orderedAt)) : [];
   const abnormal = labs.filter((o) => o.flag && o.flag !== "Normal").slice(0, 6);

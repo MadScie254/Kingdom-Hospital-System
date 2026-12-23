@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { ArrowLeft, Printer } from "lucide-react";
+import { usePatientView } from "@/components/use-patient-view";
 import { useDB, useLookup } from "@/lib/store";
 import { DocFooter, DocHeader } from "@/components/documents";
 import { age, fmtDate } from "@/lib/format";
@@ -11,6 +12,7 @@ export default function PrescriptionPrint() {
   const d = useDB();
   const L = useLookup();
   const rx = d.prescriptions.find((r) => r.id === Number(id));
+  usePatientView(rx?.patientId, "prescription");
   if (!rx) { if (d.prescriptions.length) notFound(); return null; }
   const p = L.patient(rx.patientId);
   const doc = L.doctor(rx.doctorId);

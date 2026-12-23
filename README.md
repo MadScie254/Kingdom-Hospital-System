@@ -67,14 +67,17 @@ At the end of a shift a cashier opens **Billing, Cash-up**, counts the cash in t
 
 ## Audit trail
 
-**Administration, Audit trail** answers who changed what, and when. Every change the system makes to a record is written to `audit_log` with the person's email, in the same database transaction as the change, so a change and its entry stand or fall together. This screen reads them back.
+**Administration, Audit trail** answers who did what, when, and what a record held before and after.
 
-* **Who sees what.** The administrator sees every entry. Accounts sees only the money entries: invoices, payments, cash-ups, expenses, the service price list, pharmacy sales and SHA claims. The server decides this, not the screen. `GET /api/audit` answers only those two roles, and for accounts it sets the area to money itself, whatever area the request names. Every other role is refused and the screen shows them No access. The trail is not part of `/api/data`, so it is never loaded for people who do not open it.
-* **What the screen does.** Entries run newest first, grouped by day, with who did it (name and email), what they did in plain words, which record it was and the time in Nairobi time. Invoices, cash-ups and patients link to the record. It opens on the last 7 days and can be narrowed by dates, by area (money, patients and care, staff and access, other; the administrator only), by a search over name, email, invoice number and action, and by one person (click their name). Older entries come 100 at a time with Show older entries, continuing from the oldest entry on screen, so entries arriving in the meantime cannot shift the page.
-* **Excel.** Download Excel gives the entries that match what is on screen, the newest 5,000 at most, with the filters written at the top of the sheet. If more than 5,000 match, the sheet and the message say so and how many there are. It is built in the browser from pages of 500 that the same route serves, so there is no export route of its own, and if any page fails the download fails rather than hand over a file with a hole in it.
-* **What it does not hold.** An entry says who did what to which record and when. It does not keep the old and new values, so it cannot show what a field was changed from. Looking at a record is not logged, only changes. The nightly backup carries the last 90 days of the trail, and `npm run db:clear` empties it along with the sample data.
-* **Code.** `lib/audit-trail.ts` has the wording, the areas, who sees what and the Excel sheet. `lib/audit-filters.ts` has the filters, the address the screen asks for and the export loop. `lib/server/audit-read.ts` parses the request strictly (a bad date, area or limit is a 400 with a message, never ignored) and holds the SQL, and `app/api/audit/route.ts` is the route. Postgres works out each entry's Nairobi day and time, so the server's own time zone cannot move an entry onto the wrong day.
-* **Before deploying.** This adds no table and no column, so there is nothing to apply: it reads the `audit_log` that already exists.
+* **What goes in.** Every change to a record or a staff account, with the values before and after. Triggers in the database write these to `audit_changes`, so a change made by any code, or by hand, is caught. The password and its hash are never copied, only that the password was changed. A value over 20,000 characters (a scanned file, say) is kept as its length and fingerprint. `audit_log` holds one line per action in plain words, written in the same transaction as the change.
+* **Reads and sign-ins.** Signing in (also failed, refused and locked-out tries, with the network address) and out, loading records (once an hour per person), opening a patient's file, summary, claim, invoice, lab report or prescription (once in 10 minutes per person, patient and screen), downloading a file, and backing up, restoring, clearing or seeding the database.
+* **Tamper resistance.** Neither table accepts an update, delete or truncate, and every line is sealed with a hash that includes the line before it, so a line that is changed, or taken out of the middle, no longer matches. The administrator's **Check the trail** button re-reads every seal and names the first that fails.
+* **Kept.** Nothing deletes the trail: not the app, not `npm run db:clear`, not a restore. The nightly backup copies the new lines into Cloudflare KV under `trail/`, where they do not expire. The database and KV both grow with it (see Free plan limits to know).
+* **Who sees what.** The administrator sees every entry. Accounts sees only the money entries (invoices, payments, cash-ups, expenses, the service price list, pharmacy sales and SHA claims) and only the money records' values, even where one step changed other records too. The server decides this, not the screen: `GET /api/audit` answers only those two roles. The integrity check is for the administrator. The trail is not part of `/api/data`.
+* **The screen.** Entries run newest first, grouped by day, with who, what, which record and the Nairobi time. **What changed** opens the old and new values. It opens on the last 7 days and can be narrowed by dates, area, a person (click their name), or a search over name, email, invoice number, action and network address. **Download Excel** gives what is on screen, the newest 5,000 at most, and says so when there were more.
+* **What it does not do.** Someone holding the database password can switch the triggers off: giving the app its own database login without that right would close this. A chain cannot show that its newest lines were removed: compare with the copy in KV. The app loads all the records a role may see at once, so an opened file is reported by the screen that shows it; someone calling the data address directly leaves only the loading line. There is no break-glass (emergency access) yet, because it needs two-step sign-in first, no sign-off for the quarterly review, and the long-term copy is still in the same Cloudflare account as the app.
+* **Code.** `db/schema.sql` (end of file) has the tables, seals and triggers. `lib/audit-trail.ts` has the wording and the Excel sheet, `lib/server/audit-events.ts` the reads and sign-ins, `lib/server/audit-verify.ts` the integrity check, `lib/server/audit-read.ts` the screen's query, and `lib/server/trail-archive.ts` the copy and what a restore adds back. `PGTEST_DB=<a disposable local database> npm test` also runs the database tests.
+* **Before deploying.** Run `npm run db:apply` first, then deploy. It adds columns and the `audit_changes` table, seals the lines already there, and adds triggers to every record table. Deployed the other way round, the audit screen and the nightly backup fail and sign-ins go unrecorded until the schema is applied.
 
 ## Email
 
@@ -162,7 +165,7 @@ A Content Security Policy is sent in two parts. The enforced part only has direc
 
 ## Backups
 
-A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.
+A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every record table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The audit trail only grows, so each night adds just its new lines under `trail/`, and those do not expire. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.
 
 To see what a backup holds, or restore one:
 
@@ -170,7 +173,7 @@ To see what a backup holds, or restore one:
 CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... KV_NAMESPACE_ID=... DATABASE_URL=... npx tsx scripts/restore.ts 2026-11-15
 ```
 
-Add `--yes` to replace the database with that backup. The backup holds password hashes and patient data, so treat access to the Cloudflare account like access to the records.
+Add `--yes` to replace the records with that backup, after `npm run db:apply`. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
 
 ## On phones
 
@@ -222,7 +225,7 @@ Creates an administrator and prints a temporary password. Pass the email first, 
 npm run db:clear -- --yes
 ```
 
-Deletes every patient and other record, keeps staff accounts. Run this before real use.
+Deletes every patient and other record, keeps staff accounts and the audit trail, and notes in the trail that it happened. Run this before real use.
 
 ## Deploy to Cloudflare
 
@@ -232,7 +235,7 @@ npm run cf:deploy
 
 Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. The code reads columns that the schema adds, so deploying first would stop everyone signing in until the schema is applied. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. Set the secrets once with `npx wrangler secret put DATABASE_URL`, `npx wrangler secret put AUTH_SECRET` and `npx wrangler secret put CRON_SECRET`, and the three `DHA_` secrets described above when SHA credentials arrive.
 
-`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.86 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
+`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.87 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
 
 ## Before real patients
 
@@ -246,7 +249,7 @@ Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. 
 
 Cloudflare Workers free: 100,000 requests a day and 10 ms of CPU per request. Neon free: compute sleeps after 5 minutes idle so the first request after a quiet period is slower, 100 compute hours a month per project, 1 GB storage per project.
 
-The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer, the cash-up screens and the audit trail it is 2933 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 139 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
+The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer, the cash-up screens and the audit trail it is 2944 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 128 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
 
 ## Brand
 

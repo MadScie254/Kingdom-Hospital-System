@@ -1,3 +1,5 @@
+import { api } from "./api";
+
 const eat = () => new Date(Date.now() + 3 * 3600e3).toISOString();
 /** Today in Nairobi time (UTC+3, no daylight saving). */
 export const ANCHOR = eat().slice(0, 10);
@@ -73,6 +75,8 @@ export function download(name: string, data: BlobPart, mime = "text/csv") {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  // every file handed to a person is noted in the audit trail; saving it does not wait for that
+  void api("/api/audit/access", { method: "POST", body: { what: "export", file: name.slice(0, 120) } }).catch(() => {});
 }
 
 export function nowISO(): string {

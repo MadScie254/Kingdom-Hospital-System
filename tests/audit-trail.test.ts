@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ROLES } from "../lib/access";
 import { COLLECTIONS } from "../lib/collections";
-import { AREAS, AREA_KEYS, AUDIT_ROLES, NOUN, actorLabel, areaOf, auditScope, auditSheets, describeAudit, groupByDay, recordRef, type AuditEntry } from "../lib/audit-trail";
+import { AREAS, AREA_KEYS, AUDIT_ROLES, NOUN, actorLabel, areaOf, auditScope, auditSheets, changeLines, changeTitle, describeAudit, groupByDay, integrityMessage, recordRef, type AuditEntry } from "../lib/audit-trail";
 import { buildXlsx } from "../lib/xlsx";
 
 const entry = (o: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -25,7 +25,8 @@ test("a record with no collection, or one the system does not know, falls under 
 });
 
 test("every area lists only things that exist, and no collection is in two areas", () => {
-  const known = new Set<string>([...COLLECTIONS, "app_users", "app_config"]);
+  // "session" is not a table: sign-ins, sign-outs and downloads are filed under it
+  const known = new Set<string>([...COLLECTIONS, "app_users", "app_config", "session"]);
   const seen = new Map<string, string>();
   for (const [area, def] of Object.entries(AREAS)) {
     for (const c of def.collections) {
@@ -176,10 +177,10 @@ test("the workbook has one row per entry with the day, the time, who, what, wher
     { title: "Kingdom Faith Based Hospital", generated: "6 December 2026 at 11:30", note: "All entries from 5 to 6 December 2026." },
   );
   assert.equal(sheet.name, "Audit trail");
-  assert.deepEqual(sheet.columns.map((c) => c.header), ["Date", "Time", "Who", "Email", "Role", "What", "Area", "Record", "Action code"]);
+  assert.deepEqual(sheet.columns.map((c) => c.header), ["Date", "Time", "Who", "Email", "Role", "What", "Area", "Record", "What changed", "Detail", "Action code"]);
   assert.equal(sheet.rows.length, 2);
-  assert.deepEqual(sheet.rows[0], { date: "2026-12-06", time: "09:15", who: "Jane Wanjiru", email: "jane@kingdom.test", role: "Front desk", what: "Recorded a payment", area: "Money", record: "INV0012", code: "payment.record" });
-  assert.deepEqual(sheet.rows[1], { date: "2026-12-05", time: "07:05", who: "SHA", email: "", role: "", what: "SHA sent a status update on a claim", area: "Money", record: "SHA claim 3", code: "hie.callback.claim" });
+  assert.deepEqual(sheet.rows[0], { date: "2026-12-06", time: "09:15", who: "Jane Wanjiru", email: "jane@kingdom.test", role: "Front desk", what: "Recorded a payment", area: "Money", record: "INV0012", changed: "", detail: "", code: "payment.record" });
+  assert.deepEqual(sheet.rows[1], { date: "2026-12-05", time: "07:05", who: "SHA", email: "", role: "", what: "SHA sent a status update on a claim", area: "Money", record: "SHA claim 3", changed: "", detail: "", code: "hie.callback.claim" });
   assert.match(sheet.subtitle ?? "", /All entries from 5 to 6 December 2026\./);
   assert.match(sheet.subtitle ?? "", /Prepared 6 December 2026 at 11:30\./);
 });
@@ -195,4 +196,55 @@ test("text that starts like a formula stays text in the workbook", () => {
   assert.equal(sheet.rows[0].who, "=HYPERLINK(\"http://x\")");
   const xml = new TextDecoder("latin1").decode(buildXlsx([sheet]));
   assert.ok(!xml.includes("<f>"), "a formula was written");
+});
+
+test("sign-ins, file opens and downloads are described in words and counted as staff and access, or as care", () => {
+  for (const [action, words] of [["session.login", "Signed in"], ["session.logout", "Signed out"], ["session.failed", "Failed to sign in: wrong email or password"], ["patient.view", "Opened a patient's record"], ["data.export", "Downloaded a file"], ["data.read", "Opened the system and loaded its records"], ["user.change_password", "Changed their password"]] as const) {
+    assert.equal(describeAudit({ action, collection: "session" }), words);
+  }
+  assert.equal(areaOf("session"), "access");
+  assert.equal(areaOf("patients"), "care");
+  assert.equal(recordRef({ action: "session.login", collection: "session", recordId: "4" }).text, "");
+});
+
+test("an update is shown field by field, old value and new", () => {
+  const lines = changeLines({ collection: "patients", recordId: "5", op: "update", before: { phone: "0700", statusTone: null }, after: { phone: "0711", statusTone: "ok" } });
+  assert.deepEqual(lines, [{ field: "Phone", before: "0700", after: "0711" }, { field: "Status tone", before: "empty", after: "ok" }]);
+});
+
+test("a new or deleted record lists what it holds, leaving out empty fields", () => {
+  assert.deepEqual(changeLines({ collection: "expenses", recordId: "2", op: "create", before: null, after: { item: "Fuel", amount: 0, note: "", tag: null } }), [
+    { field: "Item", before: null, after: "Fuel" }, { field: "Amount", before: null, after: "0" },
+  ]);
+  assert.deepEqual(changeLines({ collection: "expenses", recordId: "2", op: "delete", before: { item: "Fuel" }, after: null }), [{ field: "Item", before: "Fuel", after: null }]);
+});
+
+test("lists and very large values are shown without flooding the screen", () => {
+  const [items, file] = changeLines({ collection: "invoices", recordId: "1", op: "create", before: null, after: { items: [{ qty: 2 }], file: { omitted: 50002, sha256: "ab" } } });
+  assert.equal(items.after, '[{"qty":2}]');
+  assert.equal(file.after, "large value, 50002 characters");
+  const [long] = changeLines({ collection: "visits", recordId: "1", op: "create", before: null, after: { notes: "n".repeat(900) } });
+  assert.equal(long.after!.length, 301);
+});
+
+test("the record a change belongs to is named the way the trail names records", () => {
+  assert.equal(changeTitle({ collection: "patients", recordId: "5" }), "Patient 5");
+  assert.equal(changeTitle({ collection: "app_users", recordId: "2" }), "Staff account 2");
+});
+
+test("the workbook says what changed", () => {
+  const [sheet] = auditSheets([{ id: 1, at: "2026-12-23T10:00:00", actor: "a@kh.test", actorName: "A", actorRole: "admin", action: "update", collection: "patients", recordId: "5", detail: null,
+    changes: [{ collection: "patients", recordId: "5", op: "update", before: { phone: "0700" }, after: { phone: "0711" } }] }], { title: "t", generated: "now", note: "" });
+  assert.ok(sheet.columns.some((c) => c.header === "What changed"));
+  assert.equal((sheet.rows[0] as any).changed, "Patient 5: Phone 0700 → 0711");
+});
+
+test("the answer to the integrity check is said plainly", () => {
+  assert.deepEqual(integrityMessage({ entries: { checked: 1234, bad: null }, changes: { checked: 1, bad: null } }), { ok: true, text: "All 1,234 lines and 1 record change still match their seals." });
+  const line = integrityMessage({ entries: { checked: 10, bad: 4 }, changes: { checked: 2, bad: null } });
+  assert.equal(line.ok, false);
+  assert.match(line.text, /line 4 of the trail/);
+  assert.match(integrityMessage({ entries: { checked: 10, bad: null }, changes: { checked: 2, bad: 2 } }).text, /record change 2/);
+  // a line with no place in the chain is reported as 0
+  assert.match(integrityMessage({ entries: { checked: 10, bad: 0 }, changes: { checked: 0, bad: null } }).text, /added without a seal/);
 });

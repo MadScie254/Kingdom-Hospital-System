@@ -1,5 +1,5 @@
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/access";
-import { guard, sql } from "@/lib/server/db";
+import { guard, guardRead, sql } from "@/lib/server/db";
 import { emails } from "@/lib/server/emails";
 import { handle, HttpError, ok, readBody, requireUser } from "@/lib/server/http";
 import { makeTempPassword, originOf, sendMail } from "@/lib/server/mail";
@@ -9,7 +9,7 @@ const COLUMNS = `id, email, name, role, active, status, departments, position, p
 export const GET = handle(async (req) => {
   const me = await requireUser(req, { admin: true });
   const s = sql();
-  const [, users] = await s.transaction([guard(s, me), s.query(`select ${COLUMNS} from app_users order by (status = 'pending') desc, id`)]);
+  const [, users] = await s.transaction([guardRead(s, me), s.query(`select ${COLUMNS} from app_users order by (status = 'pending') desc, id`)]);
   return ok({ users });
 });
 

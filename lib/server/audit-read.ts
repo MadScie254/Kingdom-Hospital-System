@@ -1,6 +1,7 @@
 import { AREAS, AREA_KEYS, auditScope, type AreaKey, type AuditEntry } from "../audit-trail";
+import { verifySql } from "./audit-verify";
 import type { Session } from "./auth";
-import { guard, type Sql } from "./db";
+import { guardRead, type Sql } from "./db";
 import { HttpError } from "./http";
 
 /**
@@ -72,16 +73,19 @@ export function auditSql(q: AuditQuery): { rows: { text: string; params: unknown
     if (q.who) w.push(`lower(a.actor) = lower(${p(q.who)}::text)`);
     if (q.q) {
       const like = p(`%${escapeLike(q.q)}%`);
-      w.push(`(a.actor ilike ${like} or a.action ilike ${like} or a.collection ilike ${like} or a.record_id ilike ${like} or u.name ilike ${like})`);
+      w.push(`(a.actor ilike ${like} or a.action ilike ${like} or a.collection ilike ${like} or a.record_id ilike ${like} or a.detail ilike ${like} or u.name ilike ${like})`);
     }
     if (paging && q.before) w.push(`a.id < ${p(q.before)}`);
     return { params, clause: w.length ? ` where ${w.join(" and ")}` : "" };
   };
   const r = where(true), c = where(false);
+  // accounts are shown only the changes to records about money, even where one step changed others too
+  const money = q.scope === "money" ? ` and c.collection = any($${r.params.push([...AREAS.money.collections])}::text[])` : "";
+  const changes = `coalesce((select json_agg(json_build_object('collection', c.collection, 'recordId', c.record_id, 'op', c.op, 'before', c.before::json, 'after', c.after::json) order by c.chain_pos) from audit_changes c where c.tx = a.tx and c.at = a.at${money}), '[]'::json) as changes`;
   const limit = `$${r.params.push(q.limit + 1)}`;
   return {
     rows: {
-      text: `select a.id, to_char(a.at at time zone 'Africa/Nairobi', 'YYYY-MM-DD"T"HH24:MI:SS') as at, a.actor, u.name as "actorName", u.role as "actorRole", a.action, a.collection, a.record_id as "recordId" ${FROM}${r.clause} order by a.id desc limit ${limit}`,
+      text: `select a.id, to_char(a.at at time zone 'Africa/Nairobi', 'YYYY-MM-DD"T"HH24:MI:SS') as at, a.actor, u.name as "actorName", u.role as "actorRole", a.action, a.collection, a.record_id as "recordId", a.detail, ${changes} ${FROM}${r.clause} order by a.id desc limit ${limit}`,
       params: r.params,
     },
     count: { text: `select count(*)::int as n ${FROM}${c.clause}`, params: c.params },
@@ -92,13 +96,23 @@ const text = (v: unknown) => (v === null || v === undefined ? null : String(v));
 const toEntry = (r: any): AuditEntry => ({
   id: Number(r.id), at: String(r.at), actor: String(r.actor), actorName: text(r.actorName), actorRole: text(r.actorRole),
   action: String(r.action), collection: text(r.collection), recordId: text(r.recordId),
+  detail: text(r.detail), changes: Array.isArray(r.changes) ? r.changes : [],
 });
+
+const integrityOf = (r: any) => ({ checked: Number(r?.checked) || 0, bad: r?.bad === null || r?.bad === undefined ? null : Number(r.bad) });
+
+/** Re-reads every line and its seal. It only reads, so it holds nobody up. */
+export async function readIntegrity(s: Sql, u: Pick<Session, "uid" | "role" | "sv">) {
+  if (u.role !== "admin") throw new HttpError(403, "Only an administrator can check the audit trail.");
+  const [, entries, changes] = await s.transaction([guardRead(s, u), s.query(verifySql("audit_log")), s.query(verifySql("audit_changes"))]);
+  return { entries: integrityOf(entries[0]), changes: integrityOf(changes[0]) };
+}
 
 /** One page of the trail, how many entries match in all, and where the next page starts (null when this is the last). */
 export async function readAudit(s: Sql, u: Pick<Session, "uid" | "role" | "sv">, params: URLSearchParams): Promise<{ entries: AuditEntry[]; total: number; nextBefore: number | null }> {
   const q = parseAuditQuery(params, u.role);
   const { rows, count } = auditSql(q);
-  const [, list, total] = await s.transaction([guard(s, u), s.query(rows.text, rows.params), s.query(count.text, count.params)]);
+  const [, list, total] = await s.transaction([guardRead(s, u), s.query(rows.text, rows.params), s.query(count.text, count.params)]);
   const more = list.length > q.limit;
   const entries = (more ? list.slice(0, q.limit) : list).map(toEntry);
   return { entries, total: Number(total[0]?.n) || 0, nextBefore: more ? entries[entries.length - 1].id : null };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AREAS } from "../lib/audit-trail";
-import { auditSql, parseAuditQuery, readAudit } from "../lib/server/audit-read";
+import { auditSql, parseAuditQuery, readAudit, readIntegrity } from "../lib/server/audit-read";
 import { HttpError } from "../lib/server/http";
 
 const P = (s = "") => new URLSearchParams(s);
@@ -186,6 +186,39 @@ test("a value left empty means it was not asked for", () => {
 test("a number the database sends as text is made a number, and a missing detail is null", async () => {
   const { s } = fake([[{ ok: 1 }], [row("42", { actorName: undefined, actorRole: undefined, collection: undefined, recordId: undefined })], [{ n: "1" }]]);
   const out = await readAudit(s, admin, P());
-  assert.deepEqual(out.entries[0], { id: 42, at: "2026-12-06T09:15:00", actor: "jane@kingdom.test", actorName: null, actorRole: null, action: "payment.record", collection: null, recordId: null });
+  assert.deepEqual(out.entries[0], { id: 42, at: "2026-12-06T09:15:00", actor: "jane@kingdom.test", actorName: null, actorRole: null, action: "payment.record", collection: null, recordId: null, detail: null, changes: [] });
   assert.equal(out.total, 1);
+});
+
+// ---------- what changed ----------
+test("each entry comes with the records changed in the same step; accounts get only the money ones", () => {
+  const all = auditSql(parseAuditQuery(P(), "admin")).rows;
+  assert.match(all.text, /from audit_changes c where c\.tx = a\.tx and c\.at = a\.at/);
+  assert.doesNotMatch(all.text, /c\.collection = any/);
+  const money = auditSql(parseAuditQuery(P(), "accounts")).rows;
+  assert.match(money.text, /c\.collection = any\(\$\d+::text\[\]\)/);
+  assert.ok(money.params.some((v) => JSON.stringify(v) === JSON.stringify(AREAS.money.collections)));
+});
+
+test("an entry carries its detail and its changes to the screen", async () => {
+  const changes = [{ collection: "patients", recordId: "5", op: "update", before: { phone: "0700" }, after: { phone: "0711" } }];
+  const { s } = fake([[{ ok: 1 }], [row(2, { detail: "from 41.90.1.2", changes }), row(1, { detail: null, changes: [] })], [{ n: 2 }]]);
+  const out = await readAudit(s, admin, P());
+  assert.equal(out.entries[0].detail, "from 41.90.1.2");
+  assert.deepEqual(out.entries[0].changes, changes);
+  assert.equal(out.entries[1].detail, null);
+  assert.deepEqual(out.entries[1].changes, []);
+});
+
+test("the search also looks in the detail, so an address or a file name can be found", () => {
+  assert.match(auditSql(parseAuditQuery(P("q=41.90"), "admin")).rows.text, /a\.detail ilike/);
+});
+
+test("only an administrator can ask whether the trail is intact, and gets the answer for both lists", async () => {
+  const { s, sent } = fake([[{ ok: 1 }], [{ checked: 12, bad: null }], [{ checked: 7, bad: "5" }]]);
+  await assert.rejects(readIntegrity(s, peter), refused(403));
+  assert.deepEqual(await readIntegrity(s, admin), { entries: { checked: 12, bad: null }, changes: { checked: 7, bad: 5 } });
+  assert.match(sent[0][0].text, /app_users/);
+  assert.match(sent[0][1].text, /audit_log_hash/);
+  assert.match(sent[0][2].text, /audit_changes_hash/);
 });

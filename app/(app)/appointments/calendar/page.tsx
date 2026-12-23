@@ -48,7 +48,7 @@ export default function CalendarPage() {
       <section className="card overflow-hidden">
         <div className="scroll-thin overflow-x-auto">
           <div className="min-w-[860px]">
-            <div className="grid grid-cols-[56px_repeat(7,1fr)] border-b border-line bg-[#f7f8fa]">
+            <div className="grid grid-cols-[56px_repeat(7,1fr)] border-b border-line bg-[#f6f9fe]">
               <div />
               {days.map((day) => (<div key={day} className={clsx("border-l border-line-2 px-3 py-2.5 text-center", day === ANCHOR && "bg-brand-50")}><div className="text-xs text-muted">{dayName(day)}</div><div className={clsx("text-[15px] font-semibold", day === ANCHOR && "text-brand")}>{fmtShort(day)}</div></div>))}
             </div>

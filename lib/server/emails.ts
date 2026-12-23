@@ -1,11 +1,11 @@
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 function wrap(heading: string, paragraphs: string[], extra = "", button?: { label: string; href: string }) {
-  const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#18222b">${p}</p>`).join("");
-  const btn = button ? `<p style="margin:22px 0"><a href="${esc(button.href)}" style="background:#2a6fae;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:600;display:inline-block">${esc(button.label)}</a></p>` : "";
-  return `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px"><div style="font-size:13px;color:#2a6fae;font-weight:600;margin-bottom:6px">Kingdom Faith Based Hospital</div><h1 style="font-size:20px;margin:0 0 16px;color:#18222b">${esc(heading)}</h1>${body}${extra}${btn}<p style="margin:26px 0 0;font-size:12px;color:#68737d">This message was sent by the hospital system. If you did not expect it, you can ignore it.</p></div>`;
+  const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#0b1526">${p}</p>`).join("");
+  const btn = button ? `<p style="margin:22px 0"><a href="${esc(button.href)}" style="background:#0a6ae0;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:600;display:inline-block">${esc(button.label)}</a></p>` : "";
+  return `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px"><div style="font-size:13px;color:#0a6ae0;font-weight:600;margin-bottom:6px">Kingdom Faith Based Hospital</div><h1 style="font-size:20px;margin:0 0 16px;color:#0b1526">${esc(heading)}</h1>${body}${extra}${btn}<p style="margin:26px 0 0;font-size:12px;color:#64738c">This message was sent by the hospital system. If you did not expect it, you can ignore it.</p></div>`;
 }
-const box = (label: string, value: string) => `<div style="margin:0 0 16px;padding:14px 16px;background:#eaf3fb;border-radius:8px"><div style="font-size:12px;color:#59646e;margin-bottom:4px">${esc(label)}</div><div style="font-family:Consolas,monospace;font-size:20px;letter-spacing:1px;color:#18222b">${esc(value)}</div></div>`;
+const box = (label: string, value: string) => `<div style="margin:0 0 16px;padding:14px 16px;background:#ecf4ff;border-radius:8px"><div style="font-size:12px;color:#4f5f7a;margin-bottom:4px">${esc(label)}</div><div style="font-family:Consolas,monospace;font-size:20px;letter-spacing:1px;color:#0b1526">${esc(value)}</div></div>`;
 
 export const emails = {
   accessRequest: (d: { name: string; position: string; email: string; phone: string; departments: string[]; origin: string }) => ({

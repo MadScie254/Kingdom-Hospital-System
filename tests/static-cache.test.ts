@@ -9,7 +9,7 @@ test("files with a hash in their name are kept for a year", () => {
 });
 
 test("the font and the homepage photos are kept for a day, so a repeat visit does not fetch them again", () => {
-  assert.equal(cacheControl("/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2"), "public, max-age=86400");
+  assert.equal(cacheControl("/fonts/manrope-latin-wght-normal.woff2"), "public, max-age=86400");
   assert.equal(cacheControl("/images/home/building.webp"), "public, max-age=86400");
 });
 

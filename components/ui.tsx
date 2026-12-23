@@ -40,7 +40,7 @@ export function PageHeader({ title, description, crumbs, actions }: { title: str
             ))}
           </nav>
         )}
-        <h1 className="text-[22px] font-semibold leading-tight text-text">{title}</h1>
+        <h1 className="text-[27px] font-semibold leading-tight tracking-[-0.028em] text-text">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-[13px] text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -51,13 +51,13 @@ export function PageHeader({ title, description, crumbs, actions }: { title: str
 const TONE_BG: Record<string, string> = { brand: "bg-brand-50 text-brand", ok: "bg-ok-50 text-ok", warn: "bg-warn-50 text-warn", bad: "bg-bad-50 text-bad", steel: "bg-steel-50 text-steel", gold: "bg-gold-50 text-gold", mute: "bg-surface text-muted" };
 export function Stat({ label, value, hint, tone = "brand", icon: Icon, href }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: string; icon?: React.ComponentType<{ size?: number }>; href?: string }) {
   const body = (
-    <div className={clsx("card flex items-start justify-between gap-3 p-4", href && "transition-colors hover:border-[#c3cad2]")}>
+    <div className={clsx("card flex h-full items-start justify-between gap-3 p-4 sm:p-5", href && "transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-brand")}>
       <div className="min-w-0">
-        <div className="text-xs font-medium text-muted">{label}</div>
-        <div className="mt-1.5 text-[20px] font-semibold leading-tight tabular-nums text-text sm:text-[24px]">{value}</div>
+        <div className="text-xs font-semibold text-muted">{label}</div>
+        <div className="mt-2 text-[22px] font-semibold leading-none tracking-[-0.025em] tabular-nums text-text sm:text-[28px]">{value}</div>
         {hint && <div className="mt-2 text-xs text-muted">{hint}</div>}
       </div>
-      {Icon && <span className={clsx("hidden h-9 w-9 shrink-0 place-items-center rounded-lg sm:grid", TONE_BG[tone])}><Icon size={18} /></span>}
+      {Icon && <span className={clsx("hidden h-10 w-10 shrink-0 place-items-center rounded-full sm:grid", TONE_BG[tone])}><Icon size={18} /></span>}
     </div>
   );
   return href ? <Link href={href}>{body}</Link> : body;
@@ -109,8 +109,8 @@ export function toast(msg: string) {
 export function ToastHost() {
   const list = useSyncExternalStore((l) => { tl.add(l); return () => { tl.delete(l); }; }, () => toasts, () => NO_TOASTS);
   return (
-    <div className="no-print pointer-events-none fixed bottom-5 right-5 z-[80] flex flex-col gap-2" role="status" aria-live="polite">
-      {list.map((t) => <div key={t.id} className="rounded-lg bg-ink px-4 py-2.5 text-[13px] text-white shadow-lg">{t.msg}</div>)}
+    <div className="no-print pointer-events-none fixed bottom-24 right-4 z-[80] lg:bottom-5 lg:right-5 flex flex-col gap-2" role="status" aria-live="polite">
+      {list.map((t) => <div key={t.id} className="rounded-full bg-ink px-5 py-3 text-[13px] font-semibold text-white shadow-lg">{t.msg}</div>)}
     </div>
   );
 }
@@ -128,7 +128,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
   return (
     <div className="no-print fixed inset-0 z-[70]">
       <div className="drawer-scrim absolute inset-0 bg-ink/45" onClick={onClose} />
-      <aside role="dialog" aria-modal="true" aria-label={title} className="drawer-panel absolute right-0 top-0 flex h-full w-full flex-col bg-white shadow-2xl" style={{ maxWidth: width }}>
+      <aside role="dialog" aria-modal="true" aria-label={title} className="drawer-panel absolute inset-y-0 right-0 flex w-full flex-col overflow-hidden bg-white shadow-2xl sm:inset-y-2.5 sm:right-2.5 sm:rounded-[22px]" style={{ maxWidth: width }}>
         <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div>
             <h2 className="text-base font-semibold">{title}</h2>
@@ -137,7 +137,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
           <button className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </header>
         <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <footer className="flex items-center justify-end gap-2 border-t border-line bg-[#fafbfc] px-6 py-3.5">{footer}</footer>}
+        {footer && <footer className="flex items-center justify-end gap-2 border-t border-line bg-[#f7faff] px-6 py-3.5">{footer}</footer>}
       </aside>
     </div>
   );
@@ -154,7 +154,7 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
   return (
     <div className="no-print fixed inset-0 z-[75] grid place-items-center p-4">
       <div className="drawer-scrim absolute inset-0 bg-ink/45" onClick={onClose} />
-      <div role="alertdialog" aria-modal="true" aria-label={title} className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+      <div role="alertdialog" aria-modal="true" aria-label={title} className="relative w-full max-w-md rounded-[20px] bg-white p-6 shadow-2xl">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="mt-2 text-[13px] text-muted">{children}</div>
         <div className="mt-6 flex justify-end gap-2">{footer}</div>

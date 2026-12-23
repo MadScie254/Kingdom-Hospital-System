@@ -13,7 +13,7 @@ export const metadata = pageMetadata(siteOrigin());
 export default function Page() {
   return (
     <>
-      <link rel="preload" href="/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      <link rel="preload" href="/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(siteOrigin()) }} />
       <HomePage />
     </>

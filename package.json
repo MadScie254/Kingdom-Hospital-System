@@ -17,7 +17,6 @@
     "mock:hie": "node scripts/mock-hie.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/ibm-plex-sans": "^5.3.0",
     "@neondatabase/serverless": "^1.2.1",
     "@opennextjs/cloudflare": "^1.20.17",
     "clsx": "^2.1.1",

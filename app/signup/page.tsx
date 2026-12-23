@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2, ClipboardCheck, ShieldCheck, Smartphone } from "lucide-react";
 import clsx from "clsx";
-import { HomeLogo } from "@/components/logo";
+import { AuthSplit } from "@/components/auth-frame";
 import { api, ApiError } from "@/lib/api";
 import { POSITIONS } from "@/lib/access";
 
@@ -35,58 +35,53 @@ export default function Signup() {
   }
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
-      <section className="hidden bg-brand-50 p-12 lg:flex lg:flex-col lg:justify-between">
-        <HomeLogo height={84} />
+    <AuthSplit
+      aside={
         <div className="max-w-md">
-          <h1 className="text-[32px] font-semibold leading-[1.15]">Join the Kingdom care team.</h1>
-          <ol className="mt-8 space-y-6">
+          <h1 className="text-[34px] font-medium leading-[1.12] tracking-[-0.03em]">Join the <span className="text-sky">Kingdom</span> care team.</h1>
+          <ol className="mt-8 space-y-3">
             {STEPS.map((s, i) => (
-              <li key={i} className="flex gap-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-brand ring-1 ring-brand-100"><s.icon size={18} /></span><div><div className="text-[15px] font-semibold">{s.title}</div><div className="text-[13px] text-muted">{s.text}</div></div></li>
+              <li key={i} className="card flex gap-4 p-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-50 text-brand"><s.icon size={18} /></span><div><div className="text-[15px] font-bold">{s.title}</div><div className="text-[13px] text-muted">{s.text}</div></div></li>
             ))}
           </ol>
         </div>
-        <div className="text-xs text-muted">{pub?.hospital.name || "Kingdom Faith Based Hospital"}</div>
-      </section>
-
-      <section className="flex items-start justify-center bg-white p-5 sm:p-10 lg:items-center">
-        {done ? (
-          <div className="w-full max-w-[420px] text-center">
-            <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-ok-50 text-ok"><CheckCircle2 size={28} /></span>
-            <h2 className="mt-5 text-2xl font-semibold">Request sent</h2>
-            <p className="mt-2 text-[14px] leading-relaxed text-muted">The hospital administrator will review it, confirm your role and add you to your departments. When it is approved you will receive an email with a temporary password. Sign in with it, then choose your own password.</p>
-            {pub?.hospital.email && <p className="mt-4 text-[13px] text-muted">Questions? Contact {pub.hospital.email}{pub.hospital.phone ? ` or ${pub.hospital.phone}` : ""}.</p>}
-            <Link href="/login" className="btn btn-primary mt-7 h-10 px-6">Back to sign in</Link>
+      }
+    >
+      {done ? (
+        <div className="text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-ok-50 text-ok"><CheckCircle2 size={28} /></span>
+          <h2 className="mt-5 text-2xl font-semibold">Request sent</h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-muted">The hospital administrator will review it, confirm your role and add you to your departments. When it is approved you will receive an email with a temporary password. Sign in with it, then choose your own password.</p>
+          {pub?.hospital.email && <p className="mt-4 text-[13px] text-muted">Questions? Contact {pub.hospital.email}{pub.hospital.phone ? ` or ${pub.hospital.phone}` : ""}.</p>}
+          <Link href="/login" className="btn btn-primary mt-7 h-10 px-6">Back to sign in</Link>
+        </div>
+      ) : (
+        <form onSubmit={submit}>
+          <h2 className="text-[26px] font-semibold tracking-[-0.025em]">Request access</h2>
+          <p className="mt-1.5 text-[13px] text-muted">Use your own email address. The approval and your temporary password are sent to it.</p>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <label className="block sm:col-span-2"><span className="label">Full name <span className="text-bad">*</span></span><input className="input h-11" value={v.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" required /></label>
+            <label className="block"><span className="label">Email <span className="text-bad">*</span></span><input className="input h-11" type="email" value={v.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" required /></label>
+            <label className="block"><span className="label">Phone</span><input className="input h-11" type="tel" value={v.phone} onChange={(e) => set("phone", e.target.value)} autoComplete="tel" placeholder="+254 7XX XXX XXX" /></label>
+            <label className="block"><span className="label">Position <span className="text-bad">*</span></span><select className="input h-11" value={v.position} onChange={(e) => set("position", e.target.value)} required><option value="">Choose your position</option>{POSITIONS.map((p) => <option key={p.label}>{p.label}</option>)}</select></label>
+            <label className="block"><span className="label">Licence number</span><input className="input h-11" value={v.licence} onChange={(e) => set("licence", e.target.value)} placeholder="KMPDC, NCK, PPB" /></label>
+            <fieldset className="sm:col-span-2">
+              <legend className="label">Departments you work in <span className="text-bad">*</span></legend>
+              <div className="flex flex-wrap gap-2">
+                {(pub?.departments || []).map((d) => {
+                  const on = deps.includes(d.id);
+                  return <button type="button" key={d.id} aria-pressed={on} onClick={() => setDeps(on ? deps.filter((x) => x !== d.id) : [...deps, d.id])} className={clsx("rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors", on ? "border-brand bg-brand text-white" : "border-line bg-white text-text hover:border-brand")}>{d.name}</button>;
+                })}
+                {pub && pub.departments.length === 0 && <p className="text-[13px] text-muted">Departments could not be loaded. Refresh the page.</p>}
+              </div>
+            </fieldset>
+            <input className="hidden" tabIndex={-1} autoComplete="off" aria-hidden value={v.website} onChange={(e) => set("website", e.target.value)} name="website" />
           </div>
-        ) : (
-          <form className="w-full max-w-[460px]" onSubmit={submit}>
-            <div className="mb-6 lg:hidden"><HomeLogo height={56} /></div>
-            <h2 className="text-2xl font-semibold">Request access</h2>
-            <p className="mt-1.5 text-[13px] text-muted">Use your own email address. The approval and your temporary password are sent to it.</p>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <label className="block sm:col-span-2"><span className="label">Full name <span className="text-bad">*</span></span><input className="input h-10" value={v.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" required /></label>
-              <label className="block"><span className="label">Email <span className="text-bad">*</span></span><input className="input h-10" type="email" value={v.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" required /></label>
-              <label className="block"><span className="label">Phone</span><input className="input h-10" type="tel" value={v.phone} onChange={(e) => set("phone", e.target.value)} autoComplete="tel" placeholder="+254 7XX XXX XXX" /></label>
-              <label className="block"><span className="label">Position <span className="text-bad">*</span></span><select className="input h-10" value={v.position} onChange={(e) => set("position", e.target.value)} required><option value="">Choose your position</option>{POSITIONS.map((p) => <option key={p.label}>{p.label}</option>)}</select></label>
-              <label className="block"><span className="label">Licence number</span><input className="input h-10" value={v.licence} onChange={(e) => set("licence", e.target.value)} placeholder="KMPDC, NCK, PPB" /></label>
-              <fieldset className="sm:col-span-2">
-                <legend className="label">Departments you work in <span className="text-bad">*</span></legend>
-                <div className="flex flex-wrap gap-2">
-                  {(pub?.departments || []).map((d) => {
-                    const on = deps.includes(d.id);
-                    return <button type="button" key={d.id} aria-pressed={on} onClick={() => setDeps(on ? deps.filter((x) => x !== d.id) : [...deps, d.id])} className={clsx("rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors", on ? "border-brand bg-brand text-white" : "border-line bg-white text-text hover:border-[#c7ced6]")}>{d.name}</button>;
-                  })}
-                  {pub && pub.departments.length === 0 && <p className="text-[13px] text-muted">Departments could not be loaded. Refresh the page.</p>}
-                </div>
-              </fieldset>
-              <input className="hidden" tabIndex={-1} autoComplete="off" aria-hidden value={v.website} onChange={(e) => set("website", e.target.value)} name="website" />
-            </div>
-            {err && <p className="mt-4 rounded-md bg-bad-50 px-3 py-2 text-[13px] text-bad" role="alert">{err}</p>}
-            <button className="btn btn-primary mt-5 h-11 w-full" disabled={busy || !deps.length}>{busy ? "Sending" : "Send request"}</button>
-            <p className="mt-5 text-center text-[13px] text-muted">Already approved? <Link href="/login" className="font-medium text-brand hover:underline">Sign in</Link></p>
-          </form>
-        )}
-      </section>
-    </main>
+          {err && <p className="mt-4 rounded-md bg-bad-50 px-3 py-2 text-[13px] text-bad" role="alert">{err}</p>}
+          <button className="btn btn-primary mt-5 h-11 w-full" disabled={busy || !deps.length}>{busy ? "Sending" : "Send request"}</button>
+          <p className="mt-5 text-center text-[13px] text-muted">Already approved? <Link href="/login" className="font-medium text-brand hover:underline">Sign in</Link></p>
+        </form>
+      )}
+    </AuthSplit>
   );
 }

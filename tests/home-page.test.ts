@@ -111,11 +111,23 @@ test("both sign in doors are on the page, and so is a way for new staff to ask f
   assert.ok(html.includes('href="/signup"'));
 });
 
-test("the 24 hour marker is drawn, and the acuity labels are hidden from screen readers", () => {
-  assert.ok((html.match(/class="mark-24"/g) ?? []).length >= 2, "marker in the chart and in the visit hours");
-  const labels = html.match(/<span class="chart-acuity"[^>]*>/g) ?? [];
-  assert.equal(labels.length, 7);
-  for (const tag of labels) assert.ok(tag.includes('aria-hidden="true"'), tag);
+test("the 24 hour marker is drawn in the hero and in the visit hours", () => {
+  assert.ok((html.match(/class="mark-24"/g) ?? []).length >= 2);
+});
+
+test("the hero orbit links to every service group, and each link lands on that group", () => {
+  const orbit = html.match(/<ul class="orbit-list"[\s\S]*?<\/ul>/)?.[0] ?? "";
+  for (const g of SERVICE_GROUPS) {
+    assert.ok(orbit.includes(`href="#service-${g.id}"`), `orbit link to ${g.id}`);
+    assert.ok(orbit.includes(`>${g.short}<`), `orbit label ${g.short}`);
+  }
+  assert.equal((orbit.match(/<a /g) ?? []).length, SERVICE_GROUPS.length);
+});
+
+test("only one service group is open at a time without any script", () => {
+  const groups = html.match(/<details[^>]*class="svc"[^>]*>/g) ?? [];
+  assert.equal(groups.length, 7);
+  for (const tag of groups) assert.ok(tag.includes('name="service"'), tag);
 });
 
 test("the visible text has no dashes, no emojis and no phone number but the hospital's", () => {

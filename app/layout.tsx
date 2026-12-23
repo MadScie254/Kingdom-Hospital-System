@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/ibm-plex-sans";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 import { RegisterServiceWorker } from "@/components/pwa";
@@ -11,7 +10,7 @@ export const metadata: Metadata = {
   icons: { apple: "/icons/icon-192.png" },
   description: "Kingdom Faith Based Hospital management system: patients, clinical care, laboratory, pharmacy, billing and SHA claims.",
 };
-export const viewport: Viewport = { themeColor: "#2a6fae", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#0a6ae0", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

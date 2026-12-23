@@ -87,19 +87,12 @@ test("the story, the insurance text and the visit text are all there", () => {
   assert.equal(content.VISIT_FLOW.length, 4, "reception, triage, doctor, laboratory and pharmacy");
 });
 
-test("the hero chart shrinks row by row and ends on the phone number at 20/20", () => {
-  const rows = content.HERO.rows;
-  assert.equal(rows[0].text, "Eye care");
-  const last = rows[rows.length - 1];
-  assert.equal(last.text, SITE.phoneDisplay);
-  assert.equal(last.acuity, "20/20");
-  assert.equal(last.href, `tel:${SITE.phoneTel}`);
-  const denominators = rows.map((r) => Number(r.acuity.replace(/^20\//, "")));
-  assert.ok(denominators.every((n) => Number.isInteger(n) && n >= 20), "acuity labels look like 20/200");
-  for (let i = 1; i < denominators.length; i++) assert.ok(denominators[i] < denominators[i - 1], `row ${i + 1} is smaller than row ${i}`);
-  assert.equal(rows.filter((r) => r.marker === "24h").length, 1, "one row carries the 24 hour marker");
-  assert.ok(rows.find((r) => r.marker === "24h")?.text.includes("24 hours"));
+test("the hero says what the hospital does and where, and names its services in a word or two", () => {
+  assert.equal(content.HERO.titleAccent, "Eye care");
+  assert.ok(`${content.HERO.titleAccent}${content.HERO.titleLine}`.includes("Webuye"));
+  assert.equal(content.HERO.titleRest, "at Kingdom Faith Based Hospital");
   assert.equal(content.HERO.lead, "Cataract surgery, dental, theatre, inpatient and outpatient care, open 24 hours.");
+  for (const g of content.SERVICE_GROUPS) assert.ok(g.short.length > 0 && g.short.length <= 16, `${g.id}: ${g.short}`);
 });
 
 test("the page title and description suit a search result", () => {

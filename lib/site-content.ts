@@ -6,23 +6,17 @@ import { SITE } from "./site";
  * Facts come from the owner, the hospital's old site and the public facility listing. Nothing here is invented.
  */
 
-export type ChartRow = { text: string; acuity: string; href?: string; marker?: "24h" };
-
 export const HERO = {
-  /** Read straight after the first row by screen readers and search engines, so the heading says which hospital it is. */
-  titleRest: "at Kingdom Faith Based Hospital, Webuye",
-  /** The rows of the eye chart, largest first. The acuity labels are the ones on a real chart. */
-  rows: [
-    { text: "Eye care", acuity: "20/200" },
-    { text: "Cataract surgery", acuity: "20/100" },
-    { text: "Dental clinic", acuity: "20/70" },
-    { text: "Operating theatre", acuity: "20/50" },
-    { text: "Wards and clinics", acuity: "20/40" },
-    { text: "Open 24 hours, every day", acuity: "20/30", marker: "24h" },
-    { text: SITE.phoneDisplay, acuity: "20/20", href: `tel:${SITE.phoneTel}` },
-  ] satisfies ChartRow[],
+  /** The first words of the headline, set in the hospital's sky blue. */
+  titleAccent: "Eye care",
+  titleLine: "and family health, here in Webuye",
+  /** Read straight after the headline by screen readers and search engines, so the heading says which hospital it is. */
+  titleRest: "at Kingdom Faith Based Hospital",
   lead: "Cataract surgery, dental, theatre, inpatient and outpatient care, open 24 hours.",
   place: "Malaha Shopping Centre, Webuye, Bungoma County",
+  hoursBig: "24",
+  hoursLabel: "hours, every day",
+  orbitLabel: "What we do",
   call: `Call ${SITE.phoneDisplay}`,
   directions: "Get directions",
 } as const;
@@ -36,7 +30,7 @@ export const FACTS = [
 
 export const COPY = {
   facts: { label: "At a glance" },
-  services: { title: "Our services", intro: "Open a group to see what it includes." },
+  services: { title: "Our services", intro: "Choose a service to see what it includes." },
   eye: {
     title: "Eye care and cataract surgery",
     intro: "We test sight, treat eye problems and operate on cataracts, all in one hospital.",
@@ -74,11 +68,12 @@ export const COPY = {
   },
 } as const;
 
-export type ServiceGroup = { id: string; title: string; summary: string; items: string[]; detail: string };
+export type ServiceGroup = { id: string; short: string; title: string; summary: string; items: string[]; detail: string };
 
 export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   {
     id: "eye",
+    short: "Eye care",
     title: "Eye care",
     summary: "Eye clinic, cataract surgery, sight tests and spectacles.",
     items: [
@@ -92,6 +87,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "theatre",
+    short: "Theatre",
     title: "Operating theatre",
     summary: "A theatre for eye surgery and minor procedures.",
     items: ["Cataract and other eye surgery", "Minor procedures"],
@@ -100,6 +96,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "dental",
+    short: "Dental",
     title: "Dental clinic",
     summary: "Check ups and care for teeth and gums.",
     items: ["Dental check ups", "Care for toothache and gum problems"],
@@ -108,6 +105,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "hospital",
+    short: "Wards",
     title: "Outpatient and inpatient care",
     summary: "Clinics every day and wards for patients who need to stay.",
     items: [
@@ -121,6 +119,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "mother-child",
+    short: "Mother and child",
     title: "Mother and child care",
     summary: "Care for expectant mothers, babies and children.",
     items: ["Care for mothers during pregnancy", "Care for babies and young children"],
@@ -129,6 +128,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "testing",
+    short: "HIV and TB",
     title: "HIV and TB testing and treatment",
     summary: "Testing and treatment for HIV and TB.",
     items: ["HIV testing", "HIV treatment and care", "TB testing", "TB treatment"],
@@ -137,6 +137,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
   },
   {
     id: "lab-pharmacy",
+    short: "Lab and pharmacy",
     title: "Laboratory and pharmacy",
     summary: "Tests and medicines, with requests sent by computer.",
     items: [

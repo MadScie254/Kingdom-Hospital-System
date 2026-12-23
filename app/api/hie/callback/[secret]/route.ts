@@ -1,5 +1,5 @@
 import { claimStatus, isProviderOnlyState } from "@/lib/hie/rules";
-import { sql } from "@/lib/server/db";
+import { actAs, sql } from "@/lib/server/db";
 import { hieEnv } from "@/lib/server/hie/context";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
 
@@ -61,6 +61,7 @@ export const POST = handle<Ctx>(async (req, { params }) => {
   }
   const st = claimStatus({ workflowState: patch.workflowState ?? d.workflowState, authStatus: patch.authStatus ?? d.authStatus, payerState: patch.payerState ?? d.payerState });
   await s.transaction([
+    actAs(s, "SHA"),
     s.query(`update sha_claims set data = data || $2::jsonb, updated_at = now() where id = $1`, [row.id, JSON.stringify({ ...patch, status: st.label, statusTone: st.tone, lastSyncedAt: new Date().toISOString() })]),
     s.query(`update hie_events set applied = true where id = $1`, [ev.id]),
     s.query(`insert into audit_log (actor, action, collection, record_id) values ('SHA', $1, 'shaClaims', $2)`, [`hie.callback.${entity}`, String(row.id)]),

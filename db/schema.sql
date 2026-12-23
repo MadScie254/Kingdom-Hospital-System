@@ -182,3 +182,178 @@ create unique index if not exists hie_events_key on hie_events (subject_guid, to
 -- Sessions. A cookie carries the version it was made with. Changing or resetting the password, or an administrator
 -- sending a new password, switching the account off or changing its role, raises the version and ends older cookies.
 alter table app_users add column if not exists session_version integer default 0;
+
+-- The audit trail. Every line is sealed to the one before it: its hash covers what it says and the previous line's
+-- hash, so a line that is changed, or taken out of the middle, shows up in the integrity check. No line can be changed
+-- or deleted once written, and for every record changed the trail keeps what it held before and after.
+-- This holds against mistakes and against anyone using the app. Someone holding the database password can still switch
+-- these triggers off, and a chain cannot show that its newest lines were removed: compare with the nightly backup.
+alter table audit_log add column if not exists detail text;
+alter table audit_log add column if not exists tx bigint;
+alter table audit_log add column if not exists chain_pos bigint;
+alter table audit_log add column if not exists prev_hash text;
+alter table audit_log add column if not exists hash text;
+-- before and after are JSON kept as text, so a backup and restore give back the exact characters that were sealed
+create table if not exists audit_changes (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  tx bigint,
+  actor text not null,
+  collection text not null,
+  record_id text not null,
+  op text not null check (op in ('create', 'update', 'delete')),
+  before text,
+  after text,
+  chain_pos bigint,
+  prev_hash text,
+  hash text
+);
+create unique index if not exists audit_log_chain_key on audit_log (chain_pos);
+create unique index if not exists audit_changes_chain_key on audit_changes (chain_pos);
+create index if not exists audit_log_tx_idx on audit_log (tx);
+create index if not exists audit_changes_tx_idx on audit_changes (tx);
+create index if not exists audit_changes_record_idx on audit_changes (collection, record_id);
+create index if not exists audit_log_actor_idx on audit_log (actor, action, at desc);
+
+-- the time is sealed to the millisecond, which is all a backup keeps
+create or replace function audit_log_hash(r audit_log) returns text language sql stable as $$
+  select encode(sha256(convert_to(jsonb_build_array(r.id, r.chain_pos, trunc(extract(epoch from r.at) * 1000), r.tx, r.actor, r.action, r.collection, r.record_id, r.detail, r.prev_hash)::text, 'UTF8')), 'hex')
+$$;
+create or replace function audit_changes_hash(r audit_changes) returns text language sql stable as $$
+  select encode(sha256(convert_to(jsonb_build_array(r.id, r.chain_pos, trunc(extract(epoch from r.at) * 1000), r.tx, r.actor, r.collection, r.record_id, r.op, r.before, r.after, r.prev_hash)::text, 'UTF8')), 'hex')
+$$;
+-- A line's time, transaction and place in the chain are set here, whatever the insert said. Only a restore, which loads
+-- lines that already happened, keeps theirs. The lock is one for the whole trail and lasts until commit.
+create or replace function audit_log_chain() returns trigger language plpgsql as $$
+declare last record; loading boolean := coalesce(current_setting('app.bulk_load', true), '') = 'on';
+begin
+  if loading and new.hash is not null then return new; end if;
+  perform pg_advisory_xact_lock(hashtext('kh_audit'));
+  select chain_pos, hash into last from audit_log where chain_pos is not null order by chain_pos desc limit 1;
+  -- a line from a backup made before the seals keeps its own time, and is sealed on the way in
+  if not loading then new.at := now(); new.tx := txid_current(); end if;
+  new.at := date_trunc('milliseconds', new.at);
+  new.chain_pos := coalesce(last.chain_pos, 0) + 1;
+  new.prev_hash := last.hash;
+  new.hash := audit_log_hash(new);
+  return new;
+end $$;
+create or replace function audit_changes_chain() returns trigger language plpgsql as $$
+declare last record;
+begin
+  if current_setting('app.bulk_load', true) = 'on' and new.hash is not null then return new; end if;
+  perform pg_advisory_xact_lock(hashtext('kh_audit'));
+  select chain_pos, hash into last from audit_changes where chain_pos is not null order by chain_pos desc limit 1;
+  new.at := date_trunc('milliseconds', now());
+  new.tx := txid_current();
+  new.chain_pos := coalesce(last.chain_pos, 0) + 1;
+  new.prev_hash := last.hash;
+  new.hash := audit_changes_hash(new);
+  return new;
+end $$;
+create or replace function audit_refuse() returns trigger language plpgsql as $$
+begin
+  raise exception 'The audit trail cannot be changed or deleted.' using errcode = '42501';
+end $$;
+-- Lines written before the chain existed are sealed once, in their order. This is one statement, so it happens whole or
+-- not at all, and it runs before the triggers that forbid changes: applying the schema again cannot re-seal anything.
+do $$
+declare r record; prev text; pos bigint := 0;
+begin
+  lock table audit_log in share row exclusive mode;
+  if not exists (select 1 from audit_log where hash is not null) then
+    for r in select id from audit_log order by id loop
+      pos := pos + 1;
+      update audit_log set chain_pos = pos, prev_hash = prev where id = r.id;
+      update audit_log a set hash = audit_log_hash(a) where a.id = r.id returning a.hash into prev;
+    end loop;
+  end if;
+  create or replace trigger audit_log_chain before insert on audit_log for each row execute function audit_log_chain();
+  create or replace trigger audit_log_keep before update or delete on audit_log for each row execute function audit_refuse();
+  create or replace trigger audit_log_keep_all before truncate on audit_log for each statement execute function audit_refuse();
+end $$;
+create or replace trigger audit_changes_chain before insert on audit_changes for each row execute function audit_changes_chain();
+create or replace trigger audit_changes_keep before update or delete on audit_changes for each row execute function audit_refuse();
+create or replace trigger audit_changes_keep_all before truncate on audit_changes for each statement execute function audit_refuse();
+
+-- A value too big to copy (a scanned file, say) is recorded by its length and fingerprint.
+create or replace function audit_value(v jsonb) returns jsonb language sql stable as $$
+  select case when length(v::text) > 20000
+    then jsonb_build_object('omitted', length(v::text), 'sha256', encode(sha256(convert_to(v::text, 'UTF8')), 'hex'))
+    else v end
+$$;
+create or replace function audit_doc(d jsonb) returns jsonb language sql stable as $$
+  select coalesce(jsonb_object_agg(key, audit_value(value)), '{}'::jsonb) from jsonb_each(d)
+$$;
+-- One changed record. A new or deleted record is kept whole; an update keeps only the keys that differ.
+create or replace function audit_record(coll text, rid text, o jsonb, n jsonb) returns void language plpgsql as $$
+declare b jsonb; a jsonb; what text;
+begin
+  if current_setting('app.bulk_load', true) = 'on' then return; end if;
+  if o is null then
+    what := 'create'; a := audit_doc(n);
+  elsif n is null then
+    what := 'delete'; b := audit_doc(o);
+  else
+    what := 'update';
+    select jsonb_object_agg(k, audit_value(coalesce(o -> k, 'null'::jsonb))), jsonb_object_agg(k, audit_value(coalesce(n -> k, 'null'::jsonb)))
+      into b, a from (select jsonb_object_keys(o || n) as k) keys where (o -> k) is distinct from (n -> k);
+    if a is null then return; end if;
+  end if;
+  insert into audit_changes (actor, collection, record_id, op, before, after)
+  values (coalesce(nullif(current_setting('app.actor', true), ''), 'not recorded'), coll, rid, what, b::text, a::text);
+end $$;
+create or replace function audit_collection() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then perform audit_record(tg_argv[0], new.id::text, null, new.data);
+  elsif tg_op = 'DELETE' then perform audit_record(tg_argv[0], old.id::text, old.data, null);
+  else perform audit_record(tg_argv[0], new.id::text, old.data, new.data);
+  end if;
+  return null;
+end $$;
+-- Staff accounts. Never the password or its hash, only that it was changed. A sign-in time on its own is not a change.
+create or replace function audit_account() returns trigger language plpgsql as $$
+declare o jsonb; n jsonb; rid text;
+begin
+  if tg_op <> 'INSERT' then o := to_jsonb(old) - array['password_hash', 'last_login_at', 'session_version']; rid := old.id::text; end if;
+  if tg_op <> 'DELETE' then n := to_jsonb(new) - array['password_hash', 'last_login_at', 'session_version']; rid := new.id::text; end if;
+  if tg_op = 'UPDATE' then
+    if new.password_hash is distinct from old.password_hash then o := o || '{"password": "set"}'; n := n || '{"password": "changed"}'; end if;
+  end if;
+  perform audit_record('app_users', rid, o, n);
+  return null;
+end $$;
+-- A write takes the trail's lock before it locks any row, so two writes can never each hold what the other waits for.
+create or replace function audit_lock() returns trigger language plpgsql as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('kh_audit'));
+  return null;
+end $$;
+create or replace trigger audit_lock before insert or update or delete on app_users for each statement execute function audit_lock();
+create or replace trigger audit_capture after insert or update or delete on app_users for each row execute function audit_account();
+do $$
+declare t text; c text;
+begin
+  foreach t in array array['settings','departments','doctors','nurses','staff','patients','visits','appointments','emergencies','prescriptions','medicines','inventory','lab_catalog','lab_orders','beds','admissions','services','invoices','payments','cashups','expenses','pharmacy_sales','ambulances','bookings','dental','sha_claims','holidays','schedules','symptoms','diagnoses','treatments','advice','documents','templates','imaging','plans','attendance']
+  loop
+    -- the app's name for the table: lab_orders is labOrders
+    c := replace(initcap(t), '_', '');
+    execute format('create or replace trigger audit_lock before insert or update or delete on %I for each statement execute function audit_lock()', t);
+    execute format('create or replace trigger audit_capture after insert or update or delete on %I for each row execute function audit_collection(%L)', t, lower(left(c, 1)) || substr(c, 2));
+  end loop;
+end $$;
+-- Every change appears in the trail. The app writes its own line for what was done; a change that has none by the time
+-- its transaction commits is given one here.
+create or replace function audit_changes_entry() returns trigger language plpgsql as $$
+begin
+  if current_setting('app.bulk_load', true) = 'on' then return null; end if;
+  if not exists (select 1 from audit_log where tx = new.tx) then
+    insert into audit_log (actor, action, collection, record_id) values (new.actor, new.op, new.collection, new.record_id);
+  end if;
+  return null;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_changes_entry' and tgrelid = 'audit_changes'::regclass) then
+    create constraint trigger audit_changes_entry after insert on audit_changes deferrable initially deferred for each row execute function audit_changes_entry();
+  end if;
+end $$;

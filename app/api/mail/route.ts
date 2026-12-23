@@ -1,4 +1,4 @@
-import { guard, sql } from "@/lib/server/db";
+import { guard, guardRead, sql } from "@/lib/server/db";
 import { handle, HttpError, ok, readBody, requireUser } from "@/lib/server/http";
 import { alertRecipients, relayAllowed } from "@/lib/server/mail";
 
@@ -9,7 +9,7 @@ export const GET = handle(async (req) => {
   const me = await requireUser(req, { admin: true });
   const s = sql();
   const [, cfg, log] = await s.transaction([
-    guard(s, me),
+    guardRead(s, me),
     s.query(`select key, value from app_config where key in ('mail_relay_url', 'mail_relay_token', 'alert_emails')`),
     s.query(`select id, at, to_email as "to", kind, subject, ok, error from email_log order by id desc limit 15`),
   ]);

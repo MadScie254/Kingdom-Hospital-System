@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Clock, Info, RefreshCw } from "lucide-react";
+import { usePatientView } from "@/components/use-patient-view";
 import { Badge, Empty, PageHeader, toast } from "@/components/ui";
 import { useDB, useStatus } from "@/lib/store";
 import { fmtDateTime, kes } from "@/lib/format";
@@ -18,6 +19,7 @@ export default function ClaimPage() {
   const d = useDB();
   const status = useStatus();
   const claim = d.shaClaims.find((c) => c.id === Number(id));
+  usePatientView(claim?.patientId, "claim");
   const { busy, error, run } = useStep();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, CreditCard, Mail, Pencil, Printer, Copy } from "lucide-react";
+import { usePatientView } from "@/components/use-patient-view";
 import { db, useDB, useLookup } from "@/lib/store";
 import { ResourcePage } from "@/components/resource";
 import { RESOURCES } from "@/lib/registry";
@@ -30,6 +31,7 @@ function InvoiceView({ id }: { id: string }) {
   const [ref, setRef] = useState("");
 
   useEffect(() => { if (typeof window !== "undefined" && window.location.search.includes("print=1")) setTimeout(() => window.print(), 400); }, []);
+  usePatientView(inv?.patientId, "invoice");
   if (!inv) { if (d.invoices.length) notFound(); return null; }
 
   const t = invoiceTotals(inv);

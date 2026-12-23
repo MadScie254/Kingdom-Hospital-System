@@ -1,4 +1,4 @@
-import { audit, guard, rowOf, sql, tbl } from "@/lib/server/db";
+import { deleteRecord, guard, rowOf, sql, updateRecord } from "@/lib/server/db";
 import { canWrite } from "@/lib/access";
 import { handle, HttpError, ok, readBody, requireUser } from "@/lib/server/http";
 import { ACTION_ONLY, cleanData, parseCollection, requireFields } from "@/lib/server/policy";
@@ -20,11 +20,7 @@ export const PATCH = handle<Ctx>(async (req, { params }) => {
   const data = cleanData(await readBody(req));
   requireFields(c, data, true);
   const s = sql();
-  const [, rows] = await s.transaction([
-    guard(s, u),
-    s.query(`update ${tbl(c)} set data = data || $1::jsonb, updated_at = now() where id = $2 returning id, data`, [JSON.stringify(data), id]),
-    audit(s, u.email, "update", c, id),
-  ]);
+  const [, rows] = await s.transaction([guard(s, u), updateRecord(s, c, id, data, u.email)]);
   if (!rows.length) throw new HttpError(404, "That record no longer exists.");
   return ok({ row: rowOf(rows[0] as any) });
 });
@@ -39,7 +35,7 @@ export const DELETE = handle<Ctx>(async (req, { params }) => {
     const [row] = await s.query(`select data->>'source' as source from sha_claims where id = $1`, [id]);
     if (row?.source === "hie") throw new HttpError(403, "A claim that was started with SHA cannot be deleted. Close it from the claim page instead.");
   }
-  const [, rows] = await s.transaction([guard(s, u), s.query(`delete from ${tbl(c)} where id = $1 returning id`, [id]), audit(s, u.email, "delete", c, id)]);
+  const [, rows] = await s.transaction([guard(s, u), deleteRecord(s, c, id, u.email)]);
   if (!rows.length) throw new HttpError(404, "That record no longer exists.");
   return ok({ id });
 });

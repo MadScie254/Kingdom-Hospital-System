@@ -1,4 +1,4 @@
-import { sql } from "@/lib/server/db";
+import { actAs, sql } from "@/lib/server/db";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
 import { sha256 } from "@/lib/server/mail";
 
@@ -12,7 +12,7 @@ export const POST = handle(async (req) => {
   const [found] = await s.query(`select u.email from password_resets r join app_users u on u.id = r.user_id where r.token_hash = $1 and r.used_at is null and r.expires_at > now() and u.active and u.status = 'active'`, [hash]);
   if (!found) throw new HttpError(400, "This link has expired or was already used. Ask for a new one.");
   if (password.toLowerCase().includes(String(found.email).split("@")[0].slice(0, 8))) throw new HttpError(400, "The password must not contain your email name.");
-  const rows = await s.query(
+  const [, rows] = await s.transaction([actAs(s, found.email), s.query(
     `with t as (
        update password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id
      ), u as (
@@ -27,7 +27,7 @@ export const POST = handle(async (req) => {
      )
      select id from u`,
     [hash, password],
-  );
+  )]);
   if (!rows.length) throw new HttpError(400, "This link has expired or was already used. Ask for a new one.");
   return ok({ ok: true });
 });

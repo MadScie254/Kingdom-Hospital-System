@@ -4,12 +4,16 @@ import { sql } from "./db";
 import { emails } from "./emails";
 import { HttpError } from "./http";
 import { alertAdmins } from "./mail";
+import { archiveTrail } from "./trail-archive";
 
-type KV = { put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> };
+type KV = { get(key: string): Promise<string | null>; put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> };
 const KEEP_SECONDS = 35 * 86400;
 const CHUNK = 4000;
 
-/** Copies every table into Cloudflare KV, one key per table chunk, kept for 35 days. A failed nightly run emails the alert addresses. */
+/**
+ * Copies every record table into Cloudflare KV, one key per table chunk, kept for 35 days, then the new lines of the audit
+ * trail, which are kept for good. A failed nightly run emails the alert addresses.
+ */
 export async function runBackup(trigger: "nightly" | "manual") {
   let kv: KV | undefined;
   try { kv = ((getCloudflareContext() as any).env as { BACKUPS?: KV }).BACKUPS; } catch { kv = undefined; }
@@ -32,8 +36,10 @@ export async function runBackup(trigger: "nightly" | "manual") {
     const manifest = JSON.stringify({ at: new Date().toISOString(), day, trigger, tables, rows, bytes, parts });
     await kv.put(`backup/${day}/manifest.json`, manifest, { expirationTtl: KEEP_SECONDS });
     await kv.put("backup/latest.json", manifest);
-    await s.query(`insert into backup_log (ok, trigger, tables, rows, bytes, note) values (true, $1, $2, $3, $4, $5)`, [trigger, tables.length, rows, bytes, `Saved as backup/${day}`]);
-    return { day, tables: tables.length, rows, bytes };
+    // the trail only grows, so only the lines written since the last copy are added to it
+    const trail = await archiveTrail((text, params) => s.query(text, params as any[]) as Promise<any[]>, kv);
+    await s.query(`insert into backup_log (ok, trigger, tables, rows, bytes, note) values (true, $1, $2, $3, $4, $5)`, [trigger, tables.length, rows + trail.lines, bytes + trail.bytes, `Saved as backup/${day}, ${trail.lines} new audit trail lines copied`]);
+    return { day, tables: tables.length, rows: rows + trail.lines, bytes: bytes + trail.bytes };
   } catch (e: any) {
     const reason = String(e?.message || e).slice(0, 300);
     await s.query(`insert into backup_log (ok, trigger, note) values (false, $1, $2)`, [trigger, reason]).catch(() => {});

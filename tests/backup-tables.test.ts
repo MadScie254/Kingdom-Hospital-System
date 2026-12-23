@@ -14,7 +14,7 @@ test("the SHA evidence tables are in the backup once the schema has them", async
 test("a database that has not had the SHA schema applied is still backed up, as before", async () => {
   const tables = await backupTables(dbWith([]));
   assert.ok(!tables.some((t) => t.startsWith("hie_")));
-  assert.ok(tables.includes("app_users") && tables.includes("audit_log"));
+  assert.ok(tables.includes("app_users"));
 });
 
 test("only the tables that exist are added", async () => {
@@ -28,9 +28,14 @@ test("every record table is still backed up and nothing is listed twice", async 
   assert.equal(new Set(tables).size, tables.length);
 });
 
-test("the call log and the audit log are limited by age, the rest are read whole", () => {
+test("the call log is limited by age, the rest are read whole", () => {
   assert.match(backupSelect("hie_log"), new RegExp(`interval '${HIE_LOG_DAYS} days'`));
-  assert.match(backupSelect("audit_log"), /interval '90 days'/);
   assert.equal(backupSelect("hie_events"), 'select * from "hie_events"');
   assert.equal(backupSelect("patients"), 'select * from "patients"');
+});
+
+
+test("the audit trail is not read whole each night: only its new lines are copied (see trail-archive)", async () => {
+  const tables = await backupTables(dbWith([...HIE_BACKUP_TABLES]));
+  assert.ok(!tables.includes("audit_log") && !tables.includes("audit_changes"));
 });

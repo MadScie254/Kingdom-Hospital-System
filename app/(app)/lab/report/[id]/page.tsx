@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { ArrowLeft, Printer } from "lucide-react";
+import { usePatientView } from "@/components/use-patient-view";
 import { useDB, useLookup } from "@/lib/store";
 import { DocFooter, DocHeader } from "@/components/documents";
 import { FlagBadge, RangeGauge, Trend } from "@/components/lab";
@@ -13,6 +14,7 @@ export default function LabReport() {
   const d = useDB();
   const L = useLookup();
   const order = d.labOrders.find((o) => o.id === Number(id));
+  usePatientView(order?.patientId, "lab report");
   if (!order) { if (d.labOrders.length) notFound(); return null; }
   const day = order.orderedAt.slice(0, 10);
   const p = L.patient(order.patientId);

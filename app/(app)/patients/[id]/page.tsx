@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { usePatientView } from "@/components/use-patient-view";
 import { PatientSha } from "@/components/sha/patient-sha";
 import { notFound, useParams } from "next/navigation";
 import { useState } from "react";
@@ -34,6 +35,7 @@ function Profile({ id }: { id: number }) {
   const role = useUser()?.role;
   const can = (c: CollectionName) => canRead(role, c);
   const p = d.patients.find((x) => x.id === id);
+  usePatientView(p?.id, "file");
   if (!p) { if (d.patients.length) notFound(); return null; }
 
   const visits = d.visits.filter((v) => v.patientId === id).sort((a, b) => b.date.localeCompare(a.date));

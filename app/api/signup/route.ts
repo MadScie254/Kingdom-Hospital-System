@@ -1,5 +1,5 @@
 import { POSITIONS } from "@/lib/access";
-import { sql } from "@/lib/server/db";
+import { actAs, sql } from "@/lib/server/db";
 import { emails } from "@/lib/server/emails";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
 import { alertAdmins, background, originOf, randomToken } from "@/lib/server/mail";
@@ -30,6 +30,7 @@ export const POST = handle(async (req) => {
   if (taken.length) throw new HttpError(409, "An account or request already exists for that email. Sign in, or ask the administrator.");
   if (valid.length !== new Set(departments).size) throw new HttpError(400, "One of the departments is not valid.");
   await s.transaction([
+    actAs(s, email),
     s.query(
       `insert into app_users (email, name, role, password_hash, status, phone, position, licence, departments, requested_role, signup_ip)
        values ($1, $2, 'staff', crypt($3, gen_salt('bf', 10)), 'pending', $4, $5, $6, $7::int[], $8, $9)`,

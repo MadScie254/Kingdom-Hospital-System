@@ -1,4 +1,4 @@
-import { guard, sql } from "@/lib/server/db";
+import { guardRead, sql } from "@/lib/server/db";
 import { emails } from "@/lib/server/emails";
 import { handle, HttpError, ok, requireUser } from "@/lib/server/http";
 import { alertRecipients, sendMail } from "@/lib/server/mail";
@@ -7,7 +7,7 @@ import { alertRecipients, sendMail } from "@/lib/server/mail";
 export const POST = handle(async (req) => {
   const u = await requireUser(req, { write: true, admin: true });
   const s = sql();
-  await guard(s, u);
+  await guardRead(s, u);
   const [recent] = await s.query(`select count(*)::int as n from email_log where kind = 'test' and at > now() - interval '1 hour'`);
   if (recent.n >= 10) throw new HttpError(429, "Too many test emails. Try again in an hour.");
   const to = (await alertRecipients(s)).slice(0, 5);

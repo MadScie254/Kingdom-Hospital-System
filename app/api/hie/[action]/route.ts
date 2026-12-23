@@ -1,4 +1,4 @@
-import { guard, sql } from "@/lib/server/db";
+import { guardRead, sql, stamped } from "@/lib/server/db";
 import { HIE_ACTIONS, PLAIN_ACTIONS } from "@/lib/server/hie/actions";
 import { buildCtx, toHttpError } from "@/lib/server/hie/context";
 import { handle, HttpError, ok, readBody, requireUser } from "@/lib/server/http";
@@ -15,11 +15,13 @@ export const POST = handle<Ctx>(async (req, { params }) => {
   if (!def) throw new HttpError(404, "Unknown action.");
   const u = await requireUser(req, { write: true, roles: def.roles });
   const s = sql();
-  await guard(s, u);
+  await guardRead(s, u);
+  // every change made on the way to SHA and back is recorded against the person who pressed the button
+  const db = stamped(s, u.email);
   const body = await readBody(req, 20_000_000);
   try {
-    if (plain) return ok(await plain.run(s, u, body));
-    const ctx = await buildCtx(s, u, name);
+    if (plain) return ok(await plain.run(db, u, body));
+    const ctx = await buildCtx(db, u, name);
     const out = await full!.run(ctx, body);
     // The SHA step went through. If its audit record could not be saved the person is told, so it is not lost quietly.
     if (ctx.audit.failed) out.result = { ...(out.result || {}), auditFailed: true };

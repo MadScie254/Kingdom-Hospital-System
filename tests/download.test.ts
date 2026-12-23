@@ -45,6 +45,23 @@ test("the saved file keeps its name and its bytes", () => {
   } finally { b.restore(); }
 });
 
+test("the audit trail is told the name of every file saved", () => {
+  const b = fakeBrowser();
+  const sent: Array<{ url: string; init: any }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: unknown, init: unknown) => { sent.push({ url: String(url), init }); return { ok: true, json: async () => ({}) }; }) as any;
+  try {
+    download("cash-ups.xlsx", new Uint8Array([1]), "application/x-test");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, "/api/audit/access");
+    assert.equal(sent[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(sent[0].init.body), { what: "export", file: "cash-ups.xlsx" });
+  } finally {
+    globalThis.fetch = original;
+    b.restore();
+  }
+});
+
 test("text files still default to CSV", () => {
   const b = fakeBrowser();
   try {

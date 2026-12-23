@@ -1,10 +1,11 @@
 import { ROLES, ROLE_LABEL, type Role } from "./access";
+import { group } from "./format";
 import type { Sheet } from "./xlsx";
 
 /**
- * The audit trail. The server writes one line for every change anyone makes, in the same transaction as the change, so a
- * change that went through always has its line. A line says who, when, what was done and to which record. It does not keep
- * what the record looked like before or after, and looking at a record is not logged.
+ * The audit trail. Every change anyone makes has its line, written in the same transaction, and the database keeps what
+ * each changed record held before and after. Signing in and out, opening a patient's record and downloading a file have
+ * lines too. No line can be changed or deleted, and each is sealed to the one before it (see db/schema.sql).
  * The administrator reads all of it. Accounts read the entries about money. Nobody else reads any.
  */
 export type AuditEntry = {
@@ -18,7 +19,13 @@ export type AuditEntry = {
   action: string;
   collection: string | null;
   recordId: string | null;
+  /** The screen a file was opened on, the name of a downloaded file, or where a sign-in came from. */
+  detail?: string | null;
+  /** The records changed in the same step, each with what it held before and after. */
+  changes?: AuditChange[];
 };
+
+export type AuditChange = { collection: string; recordId: string; op: "create" | "update" | "delete"; before: Record<string, unknown> | null; after: Record<string, unknown> | null };
 
 export type AreaKey = "money" | "care" | "access" | "other";
 export const AREA_KEYS: AreaKey[] = ["money", "care", "access", "other"];
@@ -28,7 +35,7 @@ export const AREA_LABEL: Record<AreaKey, string> = { money: "Money", care: "Pati
 export const AREAS: Record<Exclude<AreaKey, "other">, { collections: readonly string[] }> = {
   money: { collections: ["invoices", "payments", "cashups", "expenses", "services", "pharmacySales", "shaClaims"] },
   care: { collections: ["patients", "visits", "appointments", "emergencies", "prescriptions", "labOrders", "beds", "admissions", "ambulances", "bookings", "dental", "documents", "imaging", "plans"] },
-  access: { collections: ["app_users", "app_config"] },
+  access: { collections: ["app_users", "app_config", "session"] },
 };
 const AREA_OF = new Map<string, AreaKey>(Object.entries(AREAS).flatMap(([k, d]) => d.collections.map((c) => [c, k as AreaKey] as const)));
 export const areaOf = (collection: string | null | undefined): AreaKey => AREA_OF.get(String(collection ?? "")) ?? "other";
@@ -68,6 +75,19 @@ const SAYS: Record<string, string> = {
   "user.reset_by_email": "Reset a password with an email link",
   "signup.request": "Asked for a staff account",
   "mail.config": "Changed the email settings",
+  "user.change_password": "Changed their password",
+  "session.login": "Signed in",
+  "session.logout": "Signed out",
+  "session.failed": "Failed to sign in: wrong email or password",
+  "session.locked": "Was locked out after too many failed sign-ins",
+  "session.refused": "Tried to sign in while not allowed to",
+  "patient.view": "Opened a patient's record",
+  "data.read": "Opened the system and loaded its records",
+  "data.export": "Downloaded a file",
+  "data.backup": "Made a backup",
+  "data.restore": "Restored the database from a backup",
+  "data.clear": "Cleared the records",
+  "data.seed": "Loaded sample records",
   "hie.authorize": "Started an SHA authorisation",
   "hie.visit.start": "Started an SHA visit",
   "hie.emergency.create": "Opened an SHA emergency claim",
@@ -105,7 +125,7 @@ export function actorLabel(e: Pick<AuditEntry, "actor" | "actorName" | "actorRol
 export function recordRef(e: Pick<AuditEntry, "action" | "collection" | "recordId">): { text: string; href: string | null } {
   const id = String(e.recordId ?? "").trim();
   const plain = (text: string) => ({ text, href: null });
-  if (!id) return plain("");
+  if (!id || e.collection === "session") return plain("");
   const number = /^\d+$/.test(id);
   if (e.action === "pharmacy.sale" && number) return plain(`${id} ${id === "1" ? "item" : "items"}`);
   if (e.action === "admission.admit" && number) return plain(`Bed ${id}`);
@@ -129,6 +149,46 @@ export function groupByDay(entries: AuditEntry[]): { date: string; entries: Audi
   return out;
 }
 
+const SHOWN = 300;
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
+const fieldLabel = (key: string) => sentence(key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+function valueText(v: unknown): string {
+  if (isEmpty(v)) return "empty";
+  const omitted = (v as { omitted?: unknown }).omitted;
+  if (typeof omitted === "number") return `large value, ${omitted} characters`;
+  const text = typeof v === "object" ? JSON.stringify(v) : String(v);
+  return text.length > SHOWN ? `${text.slice(0, SHOWN)}…` : text;
+}
+
+/** One change, field by field. An update shows both values; a new or deleted record lists what it holds. */
+export function changeLines(c: AuditChange): { field: string; before: string | null; after: string | null }[] {
+  const held = c.after ?? c.before ?? {};
+  return Object.keys(held)
+    .filter((key) => c.op === "update" || !isEmpty(held[key]))
+    .map((key) => ({ field: fieldLabel(key), before: c.before ? valueText(c.before[key]) : null, after: c.after ? valueText(c.after[key]) : null }));
+}
+
+/** "Patient 5": the record a change belongs to. */
+export const changeTitle = (c: Pick<AuditChange, "collection" | "recordId">) => `${sentence(NOUN[c.collection] ?? "record")} ${c.recordId}`;
+
+const changeSummary = (changes: AuditChange[] = []) =>
+  changes
+    .map((c) => `${changeTitle(c)}: ${changeLines(c).map((l) => (c.op === "update" ? `${l.field} ${l.before} → ${l.after}` : `${l.field} ${l.after ?? l.before}`)).join("; ")}`)
+    .join(" | ")
+    .slice(0, 2000);
+
+export type Integrity = { entries: { checked: number; bad: number | null }; changes: { checked: number; bad: number | null } };
+
+/** What the integrity check found, in words. `bad` is a line's place in the chain, or 0 for one that was never sealed. */
+export function integrityMessage(i: Integrity): { ok: boolean; text: string } {
+  const count = (n: number, one: string, many: string) => `${group(n, 0)} ${n === 1 ? one : many}`;
+  const broken = (bad: number, what: string) =>
+    bad === 0 ? `A ${what} was added without a seal.` : `The first that no longer matches its seal is ${what === "line" ? `line ${group(bad, 0)} of the trail` : `record change ${group(bad, 0)}`}.`;
+  const found = [i.entries.bad === null ? "" : broken(i.entries.bad, "line"), i.changes.bad === null ? "" : broken(i.changes.bad, "record change")].filter(Boolean);
+  if (found.length) return { ok: false, text: `The audit trail has been altered. ${found.join(" ")} Compare it with the nightly backups.` };
+  return { ok: true, text: `All ${count(i.entries.checked, "line", "lines")} and ${count(i.changes.checked, "record change", "record changes")} still match their seals.` };
+}
+
 /** The workbook for the accountant: one row per entry, with the sentence and the code behind it. */
 export function auditSheets(entries: AuditEntry[], o: { title: string; generated: string; note: string }): Sheet[] {
   return [{
@@ -137,14 +197,15 @@ export function auditSheets(entries: AuditEntry[], o: { title: string; generated
     columns: [
       { header: "Date", key: "date", type: "date" }, { header: "Time", key: "time" }, { header: "Who", key: "who", width: 24 },
       { header: "Email", key: "email", width: 30 }, { header: "Role", key: "role" }, { header: "What", key: "what", width: 42 },
-      { header: "Area", key: "area", width: 18 }, { header: "Record", key: "record", width: 18 }, { header: "Action code", key: "code", width: 24 },
+      { header: "Area", key: "area", width: 18 }, { header: "Record", key: "record", width: 18 }, { header: "What changed", key: "changed", width: 60 },
+      { header: "Detail", key: "detail", width: 30 }, { header: "Action code", key: "code", width: 24 },
     ],
     rows: entries.map((e) => {
       const who = actorLabel(e);
       return {
         date: e.at.slice(0, 10), time: e.at.slice(11, 16), who: who.name, email: e.actor.includes("@") ? e.actor : "",
         role: (ROLES as readonly string[]).includes(String(e.actorRole)) ? ROLE_LABEL[e.actorRole as Role] : "",
-        what: describeAudit(e), area: AREA_LABEL[areaOf(e.collection)], record: recordRef(e).text, code: e.action,
+        what: describeAudit(e), area: AREA_LABEL[areaOf(e.collection)], record: recordRef(e).text, changed: changeSummary(e.changes), detail: e.detail || "", code: e.action,
       };
     }),
   }];

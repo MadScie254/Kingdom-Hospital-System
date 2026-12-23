@@ -21,7 +21,7 @@ function Departments({ value, onChange }: { value: number[]; onChange: (v: numbe
     <div className="flex flex-wrap gap-2">
       {departments.map((d) => {
         const on = value.includes(d.id);
-        return <button type="button" key={d.id} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== d.id) : [...value, d.id])} className={clsx("rounded-full border px-2.5 py-1 text-xs font-medium transition-colors", on ? "border-brand bg-brand text-white" : "border-line bg-white text-text hover:border-[#c7ced6]")}>{d.name}</button>;
+        return <button type="button" key={d.id} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== d.id) : [...value, d.id])} className={clsx("rounded-full border px-2.5 py-1 text-xs font-medium transition-colors", on ? "border-brand bg-brand text-white" : "border-line bg-white text-text hover:border-[#bccbe2]")}>{d.name}</button>;
       })}
     </div>
   );

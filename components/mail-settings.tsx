@@ -125,7 +125,7 @@ export function MailSettings() {
                 <li>Press <strong>Send test email</strong>.</li>
               </ol>
               <div className="relative">
-                <pre className="scroll-thin max-h-64 overflow-auto rounded-md bg-[#f5f7fa] p-3 font-mono text-[12px] leading-5">{script(code)}</pre>
+                <pre className="scroll-thin max-h-64 overflow-auto rounded-md bg-[#f4f8fd] p-3 font-mono text-[12px] leading-5">{script(code)}</pre>
                 <button type="button" className="btn btn-secondary btn-sm absolute right-2 top-2" onClick={() => copy(script(code), "Script copied")}><Copy size={13} />Copy script</button>
               </div>
               {!code && <p className="text-xs text-muted">The script shows a placeholder until you press Make a code.</p>}

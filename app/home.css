@@ -1,28 +1,48 @@
 /*
  * The public homepage. Everything is scoped under .home, so the portal's styles are untouched.
  *
- * Look: an eye chart on ink navy, then quiet flat bands. One typeface (Atkinson Hyperlegible Next), 18 px on 1.6.
- * Motion: one easing and three durations (160, 420, 900 ms). The only orchestrated moment is the chart coming into focus on load.
- * Everything animated is switched off by the single prefers-reduced-motion block at the end, and the page is fully
- * readable with no JavaScript: the only hidden state (a reveal waiting for scroll) exists only under html.js.
+ * Look: clinical white with a sky wash, after roveia.com: a floating pill header, a rounded hero panel, a dark services panel
+ * that turns as the page is scrolled, and rounded cards. One typeface (Manrope, declared in globals.css), large and light in
+ * headings, 18 px on 1.6 in text. Signature: the hospital's photo as an iris with its services in orbit round it.
+ * Motion: one easing and three durations (160, 420, 900 ms). Everything animated is switched off by the single
+ * prefers-reduced-motion block at the end, and the page is fully readable with no JavaScript: the only hidden state
+ * (a reveal waiting for scroll) exists only under html.js.
  */
 
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  src: url("/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: swap;
+@property --turn {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
 }
 
-@keyframes home-focus {
+@keyframes home-turn {
   from {
-    filter: blur(var(--blur-from, 16px));
-    opacity: 0.2;
+    --turn: -12deg;
   }
   to {
-    filter: blur(0);
+    --turn: 24deg;
+  }
+}
+
+@keyframes home-chip {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
     opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -47,7 +67,7 @@
 }
 
 html:has(.home) {
-  scroll-padding-top: 5.25rem;
+  scroll-padding-top: 6rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -59,32 +79,34 @@ html:has(.home) {
 /* ---------- tokens and base ---------- */
 
 .home {
-  --ink: #0e2a47;
-  --azure: #2a6fae;
-  --lens: #8ec1ee;
-  --wash: #eaf3fb;
-  --chart: #fbfdff;
-  --signal: #b8362b;
+  --ink: #0b1526;
+  --ink-2: #46587a;
+  --azure: #0a6ae0;
+  --sky: #218aff;
+  --wash: #eef6ff;
+  --mist: #f7faff;
+  --line: #dfe9f7;
+  --signal: #bd3527;
   /* The same red, lifted so it reads on ink navy. Used only where the 24 hour marker sits on navy. */
-  --signal-bright: #f0675a;
-  --ink-2: #3b5370;
-  --rule: rgb(14 42 71 / 0.16);
-  --rule-light: rgb(142 193 238 / 0.28);
+  --signal-bright: #ff7a6b;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --t1: 160ms;
   --t2: 420ms;
   --t3: 900ms;
+  --radius: 1.75rem;
+  --inset: clamp(0.5rem, 1.1vw, 0.875rem);
   --gutter: clamp(1.25rem, 4vw, 2.5rem);
   --measure: 40rem;
 
-  font-family: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
-  font-size: 1.125rem;
-  line-height: 1.6;
-  font-weight: 400;
+  font-family: "Manrope", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  font-weight: 450;
   color: var(--ink);
-  background: var(--chart);
+  background: #fff;
   -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
+  font-feature-settings: normal;
 }
 
 .home *,
@@ -108,21 +130,21 @@ html:has(.home) {
 .home h1,
 .home h2,
 .home h3 {
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1.1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 .home h2 {
-  font-size: clamp(1.95rem, 1.25rem + 3vw, 3.1rem);
+  font-size: clamp(2rem, 1.3rem + 2.8vw, 3.25rem);
 }
 
 .home h3 {
-  font-size: 1.3rem;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.005em;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
 .home p {
@@ -142,11 +164,12 @@ html:has(.home) {
 .home :focus-visible {
   outline: 3px solid var(--azure);
   outline-offset: 3px;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 
-.home .band-ink :focus-visible {
-  outline-color: var(--lens);
+.home .showcase :focus-visible,
+.home .visit-panel :focus-visible {
+  outline-color: #9cc8ff;
 }
 
 /* The skip link moves focus to main so the next Tab starts below the header. Main is not a control, so it gets no ring. */
@@ -184,29 +207,12 @@ html:has(.home) {
 }
 
 .home .band {
-  padding-block: clamp(3.25rem, 7vw, 6rem);
-}
-
-.home .band-ink {
-  background: var(--ink);
-  color: var(--chart);
-}
-
-.home .band-ink a {
-  color: var(--lens);
-}
-
-.home .band-ink a:hover {
-  color: var(--chart);
-}
-
-.home .band-wash {
-  background: var(--wash);
+  padding-block: clamp(3.5rem, 8vw, 7rem);
 }
 
 .home .section-head {
   max-width: var(--measure);
-  margin-bottom: clamp(1.75rem, 4vw, 2.75rem);
+  margin-bottom: clamp(2rem, 4vw, 3rem);
 }
 
 .home .intro {
@@ -218,34 +224,41 @@ html:has(.home) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 3rem;
-  padding: 0.7rem 1.4rem;
-  border: 2px solid transparent;
-  border-radius: 6px;
-  font-weight: 600;
+  gap: 0.5rem;
+  min-height: 3.1rem;
+  padding: 0.7rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 700;
   line-height: 1.2;
   text-decoration: none;
-  transition: background-color var(--t1) linear, color var(--t1) linear, border-color var(--t1) linear;
+  transition: background-color var(--t1) linear, color var(--t1) linear, border-color var(--t1) linear, transform var(--t2) var(--ease);
 }
 
-.home .band-ink .cta-light {
-  background: var(--chart);
+.home .cta:hover {
+  transform: translateY(-1px);
+}
+
+.home .cta-blue {
+  background: var(--azure);
+  color: #fff;
+  box-shadow: 0 12px 28px -14px rgb(10 106 224 / 0.7);
+}
+
+.home .cta-blue:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+.home .cta-quiet {
+  border-color: var(--line);
+  background: #fff;
   color: var(--ink);
 }
 
-.home .band-ink .cta-light:hover {
-  background: var(--lens);
-  color: var(--ink);
-}
-
-.home .band-ink .cta-ghost {
-  border-color: var(--lens);
-  color: var(--chart);
-}
-
-.home .band-ink .cta-ghost:hover {
-  background: rgb(142 193 238 / 0.16);
-  color: var(--chart);
+.home .cta-quiet:hover {
+  border-color: var(--azure);
+  color: var(--azure);
 }
 
 /* The 24 hour marker: a small signal light. */
@@ -253,32 +266,26 @@ html:has(.home) {
   --mark: var(--signal);
   display: inline-block;
   flex: none;
-  width: 0.42em;
-  height: 0.42em;
-  margin: 0 0.5em 0 0.22em;
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 0.55em 0 0.22em;
   border-radius: 50%;
   background: var(--mark);
-  box-shadow: 0 0 0 0.2em color-mix(in srgb, var(--mark) 22%, transparent);
-  vertical-align: 0.1em;
+  box-shadow: 0 0 0 0.22em color-mix(in srgb, var(--mark) 22%, transparent);
+  vertical-align: 0.08em;
 }
 
-.home .band-ink .mark-24 {
+.home .visit-panel .mark-24 {
   --mark: var(--signal-bright);
 }
 
-/* ---------- header ---------- */
+/* ---------- header: a pill that floats over the page ---------- */
 
 .home .site-header {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--chart);
-  border-bottom: 1px solid var(--rule);
-  transition: box-shadow var(--t1) linear;
-}
-
-.home .site-header.is-scrolled {
-  box-shadow: 0 10px 24px -14px rgb(14 42 71 / 0.45);
+  padding: calc(var(--inset) + 0.4rem) var(--gutter) 0;
 }
 
 /* Hidden by clipping, not by sitting off screen, so it cannot show when a phone's overscroll bounce moves the header. */
@@ -293,10 +300,10 @@ html:has(.home) {
   clip-path: inset(50%);
   white-space: nowrap;
   padding: 0.75rem 1.1rem;
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--ink);
-  color: var(--chart);
-  font-weight: 600;
+  color: #fff;
+  font-weight: 700;
 }
 
 .home .site-skip:focus {
@@ -304,22 +311,27 @@ html:has(.home) {
   height: auto;
   overflow: visible;
   clip-path: none;
-  color: var(--chart);
+  color: #fff;
 }
 
+/* No backdrop filter here: it would trap the fixed phone menu inside the pill. */
 .home .site-bar {
-  width: min(100% - 2 * var(--gutter), 72rem);
+  width: min(100%, 68rem);
   margin-inline: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem 1rem;
-  padding-block: 0.8rem;
-  transition: padding var(--t2) var(--ease);
+  padding: 0.45rem 0.45rem 0.45rem 1.4rem;
+  background: rgb(255 255 255 / 0.97);
+  border: 1px solid var(--line);
+  border-radius: 2.25rem;
+  box-shadow: 0 10px 30px -22px rgb(11 21 38 / 0.35);
+  transition: box-shadow var(--t2) var(--ease);
 }
 
 .home .is-scrolled .site-bar {
-  padding-block: 0.4rem;
+  box-shadow: 0 16px 36px -18px rgb(11 21 38 / 0.38);
 }
 
 .home .site-logo {
@@ -328,20 +340,15 @@ html:has(.home) {
 }
 
 .home .site-logo img {
-  height: 46px;
+  height: 40px;
   width: auto;
-  transition: height var(--t2) var(--ease);
-}
-
-.home .is-scrolled .site-logo img {
-  height: 38px;
 }
 
 .home .site-actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.45rem;
 }
 
 .home .site-btn {
@@ -350,32 +357,35 @@ html:has(.home) {
   justify-content: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0.5rem 1.1rem;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
-  background: transparent;
+  padding: 0.5rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
   color: var(--ink);
   font: inherit;
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-weight: 700;
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color var(--t1) linear, color var(--t1) linear;
+  transition: background-color var(--t1) linear, color var(--t1) linear, border-color var(--t1) linear;
 }
 
 .home .site-btn:hover {
-  background: var(--ink);
-  color: var(--chart);
+  border-color: var(--azure);
+  color: var(--azure);
 }
 
 .home .site-btn-solid {
-  background: var(--ink);
-  color: var(--chart);
+  border-color: var(--azure);
+  background: var(--azure);
+  color: #fff;
 }
 
 .home .site-btn-solid:hover {
-  background: var(--azure);
-  border-color: var(--azure);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
 }
 
 .home .site-call {
@@ -383,11 +393,12 @@ html:has(.home) {
   align-items: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  border-radius: 6px;
-  background: var(--azure);
+  padding: 0.5rem 1.15rem;
+  border-radius: 999px;
+  background: var(--ink);
   color: #fff;
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-weight: 700;
   line-height: 1.2;
   text-decoration: none;
   white-space: nowrap;
@@ -395,7 +406,7 @@ html:has(.home) {
 }
 
 .home .site-call:hover {
-  background: var(--ink);
+  background: var(--azure);
   color: #fff;
 }
 
@@ -417,17 +428,17 @@ html:has(.home) {
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
-  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
   color: var(--ink);
   cursor: pointer;
 }
 
 .home .site-burger:hover,
 .home .site-menu-close:hover {
-  background: var(--ink);
-  color: var(--chart);
+  border-color: var(--azure);
+  color: var(--azure);
 }
 
 /* Sign in: a native details element. */
@@ -444,31 +455,31 @@ html:has(.home) {
 }
 
 .home .site-signin[open] > summary {
-  background: var(--ink);
-  color: var(--chart);
+  border-color: var(--azure);
+  color: var(--azure);
 }
 
 .home .site-signin-list {
   position: absolute;
-  right: 0;
-  top: calc(100% + 0.5rem);
+  right: -3rem;
+  top: calc(100% + 0.9rem);
   z-index: 5;
   width: 21rem;
   max-width: calc(100vw - 2 * var(--gutter));
-  padding: 0.4rem;
+  padding: 0.5rem;
   list-style: none;
-  background: var(--chart);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  box-shadow: 0 18px 40px -18px rgb(14 42 71 / 0.5);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  box-shadow: 0 24px 50px -22px rgb(11 21 38 / 0.4);
   animation: home-drop var(--t1) var(--ease) both;
 }
 
 .home .site-signin-list a {
   display: grid;
   gap: 0.15rem;
-  padding: 0.7rem 0.85rem;
-  border-radius: 5px;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.9rem;
   color: var(--ink);
   text-decoration: none;
 }
@@ -485,8 +496,8 @@ html:has(.home) {
 
 .home .site-door-blurb {
   color: var(--ink-2);
-  font-size: 0.95rem;
-  line-height: 1.45;
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 
 /* Section links: wide layout first. The slide in menu below 57.5rem (920 px at the default text size) is in the media query that follows. */
@@ -508,46 +519,27 @@ html:has(.home) {
 
 .home .site-nav {
   display: flex;
-  gap: 0.15rem;
+  gap: 0.1rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .home .site-nav a {
-  position: relative;
   display: block;
-  padding: 0.55rem 0.85rem;
-  border-radius: 5px;
+  padding: 0.5rem 0.85rem;
+  border-radius: 999px;
   color: var(--ink);
+  font-size: 0.95rem;
   font-weight: 600;
   text-decoration: none;
-  transition: color var(--t1) linear;
+  transition: background-color var(--t1) linear, color var(--t1) linear;
 }
 
-.home .site-nav a::after {
-  content: "";
-  position: absolute;
-  left: 0.85rem;
-  right: 0.85rem;
-  bottom: 0.2rem;
-  height: 2px;
-  background: var(--azure);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform var(--t2) var(--ease);
-}
-
-.home .site-nav a:hover {
-  color: var(--azure);
-}
-
+.home .site-nav a:hover,
 .home .site-nav a[aria-current="location"] {
+  background: var(--wash);
   color: var(--azure);
-}
-
-.home .site-nav a[aria-current="location"]::after {
-  transform: scaleX(1);
 }
 
 @media (max-width: 57.49rem) {
@@ -565,24 +557,25 @@ html:has(.home) {
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgb(14 42 71 / 0.5);
+    background: rgb(11 21 38 / 0.5);
     animation: home-fade var(--t1) linear both;
   }
 
   .home .site-menu {
     display: block;
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
+    top: var(--inset);
+    right: var(--inset);
+    bottom: var(--inset);
     z-index: 60;
     width: min(88vw, 22rem);
     padding: 5rem 1.25rem 2rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: var(--chart);
-    box-shadow: -24px 0 48px -24px rgb(14 42 71 / 0.5);
-    transform: translateX(100%);
+    background: #fff;
+    border-radius: var(--radius);
+    box-shadow: -24px 0 48px -24px rgb(11 21 38 / 0.5);
+    transform: translateX(110%);
     visibility: hidden;
     transition: transform var(--t2) var(--ease), visibility 0s linear var(--t2);
   }
@@ -606,23 +599,13 @@ html:has(.home) {
 
   .home .site-nav {
     flex-direction: column;
-    gap: 0;
+    gap: 0.15rem;
     margin: 0 0 1.5rem;
-    border-top: 1px solid var(--rule);
   }
 
   .home .site-nav a {
-    padding: 0.95rem 0.25rem;
-    border-bottom: 1px solid var(--rule);
-    border-radius: 0;
-    font-size: 1.2rem;
-  }
-
-  .home .site-nav a::after {
-    left: 0.25rem;
-    right: auto;
-    width: 2.5rem;
-    bottom: 0.5rem;
+    padding: 0.85rem 1rem;
+    font-size: 1.15rem;
   }
 
   .home .site-menu-doors {
@@ -637,512 +620,643 @@ html:has(.home) {
     display: flex;
     justify-content: center;
     min-height: 3.25rem;
-    font-size: 1.1rem;
+    font-size: 1.05rem;
   }
 
   .home .site-menu-doors .site-door {
     display: grid;
     gap: 0.2rem;
     padding: 0.9rem 1rem;
-    border: 2px solid var(--ink);
-    border-radius: 6px;
+    border: 1px solid var(--line);
+    border-radius: 1.1rem;
     color: var(--ink);
     text-decoration: none;
   }
 
   .home .site-menu-doors .site-door:hover {
-    background: var(--ink);
-    color: var(--chart);
-  }
-
-  .home .site-menu-doors .site-door:hover .site-door-blurb {
-    color: var(--lens);
+    border-color: var(--azure);
+    background: var(--wash);
   }
 }
 
-/* ---------- hero: the eye chart ---------- */
+/* The narrowest phones: one row still, with a smaller logo and the phone button showing only its icon. The word stays for screen readers. */
+@media (max-width: 22.49rem) {
+  .home .site-header {
+    padding-inline: 0.75rem;
+  }
+
+  .home .site-bar {
+    gap: 0.4rem;
+    padding-left: 0.9rem;
+  }
+
+  .home .site-logo img {
+    height: 30px;
+  }
+
+  .home .site-call {
+    justify-content: center;
+    width: 2.75rem;
+    padding: 0;
+  }
+
+  .home .site-call-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .home .site-menu .site-call {
+    width: auto;
+    padding: 0.5rem 1.15rem;
+  }
+
+  .home .site-menu .site-call-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+/* ---------- hero: a rounded panel under the floating header ---------- */
 
 .home .hero {
-  padding-block: clamp(2rem, 3.5vw, 3.5rem) clamp(3rem, 6vw, 5.5rem);
-  overflow: clip;
+  margin-top: calc(-5rem - var(--inset));
+  padding: var(--inset) var(--inset) 0;
 }
 
-.home .hero-grid {
+.home .hero-panel {
+  overflow: hidden;
+  padding: clamp(6.5rem, 9vw, 7.25rem) var(--gutter) 1.5rem;
+  border: 1px solid #e4eefc;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(90% 55% at 50% 104%, rgb(33 138 255 / 0.22), transparent 70%),
+    linear-gradient(180deg, #fff 0%, #f4f9ff 46%, #dcecff 100%);
+}
+
+.home .hero-title {
+  max-width: 17ch;
+  margin-inline: auto;
+  font-size: clamp(2.4rem, 1.2rem + 4.2vw, 4.25rem);
+  line-height: 1.06;
+  letter-spacing: -0.04em;
+  text-align: center;
+  animation: home-rise var(--t3) var(--ease) both;
+}
+
+.home .hero-title .accent {
+  color: var(--sky);
+}
+
+.home .hero-stage {
   display: grid;
-  gap: 2.75rem;
+  grid-template-areas: "side" "orbit" "hours";
+  gap: 2rem;
+  align-items: center;
+  width: min(100%, 74rem);
+  margin: clamp(1.25rem, 2vw, 1.5rem) auto 0;
 }
 
-@media (min-width: 57.5rem) {
-  .home .hero-grid {
-    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(2.5rem, 5vw, 4.5rem);
-  }
+.home .hero-hours {
+  grid-area: hours;
 }
 
-.home .chart {
-  container-type: inline-size;
-  display: grid;
-}
-
-.home .chart-row {
-  --k: 5;
-  max-width: none;
+.home .hero-24 {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: 0.08em 0.1em;
-  border-bottom: 1px solid var(--rule-light);
-  font-size: 1.2rem;
-  font-size: max(1.2rem, calc(var(--k) * 1cqw));
-  font-weight: 800;
-  line-height: 1.04;
-  letter-spacing: -0.02em;
-  animation: home-focus var(--t3) var(--ease) both;
-  animation-delay: calc(var(--row, 0) * 140ms + 120ms);
+  gap: 0 0.75rem;
 }
 
-.home .chart-row:nth-child(1) {
-  --k: 19.5;
-  border-top: 1px solid var(--rule-light);
-  letter-spacing: -0.035em;
+.home .hero-24-big {
+  font-size: clamp(3.5rem, 2rem + 4vw, 5rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.05em;
 }
 
-.home .chart-row:nth-child(2) {
-  --k: 8.8;
+.home .hero-24-label {
+  font-weight: 700;
 }
 
-.home .chart-row:nth-child(3) {
-  --k: 7.4;
+.home .hero-hours-text {
+  max-width: 18rem;
+  margin-top: 0.6rem;
+  color: var(--ink-2);
+  font-size: 0.95rem;
 }
 
-.home .chart-row:nth-child(4) {
-  --k: 6.2;
-}
-
-.home .chart-row:nth-child(5) {
-  --k: 5.4;
-}
-
-.home .chart-row:nth-child(6) {
-  --k: 4.7;
-}
-
-.home .chart-row:nth-child(7) {
-  --k: 4.2;
-}
-
-/* A browser without container units (older than 2022) would show every row at the same size. Approximate the chart with the screen width instead. */
-@supports not (width: 1cqw) {
-  .home .chart-row {
-    font-size: max(1.2rem, calc(var(--k) * 0.86vw));
-  }
-
-  .home .chart-acuity {
-    font-size: 0.8rem;
-  }
-}
-
-@supports not (width: 1cqw) {
-  @media (min-width: 57.5rem) {
-    .home .chart-row {
-      /* The chart column stops growing at about 660 px, so the size does too. */
-      font-size: min(max(1.2rem, calc(var(--k) * 0.5vw)), calc(var(--k) * 6.6px));
-    }
-  }
-}
-
-.home .chart-text {
-  min-width: 0;
-}
-
-.home .chart-text a {
-  color: var(--chart);
-  text-decoration: none;
-  border-bottom: 0.06em solid var(--lens);
-}
-
-.home .chart-text a:hover {
-  color: var(--lens);
-}
-
-.home .chart-acuity {
-  flex: none;
-  font-size: max(0.8rem, 0.95cqw);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--lens);
-  font-variant-numeric: tabular-nums;
+.home .hero-side {
+  grid-area: side;
 }
 
 .home .hero-lead {
-  margin-top: 1.5rem;
-  max-width: 34rem;
-  font-size: 1.3rem;
-  line-height: 1.45;
+  font-size: 1.125rem;
 }
 
 .home .hero-place {
-  margin-top: 0.6rem;
-  color: var(--lens);
+  margin-top: 0.5rem;
+  color: var(--ink-2);
+  font-size: 0.92rem;
 }
 
 .home .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
 }
 
-.home .hero-lens {
-  justify-self: center;
-  width: min(74vw, 26rem);
+.home .hero-actions .cta {
+  white-space: nowrap;
+}
+
+/* The orbit: the photo as an iris, the services round it. Phones wrap the services under the photo. */
+.home .orbit {
+  grid-area: orbit;
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
+}
+
+.home .lens {
+  width: min(72vw, 18rem);
   aspect-ratio: 1;
-}
-
-@media (min-width: 57.5rem) {
-  .home .hero-lens {
-    width: min(100%, 27rem);
-  }
+  padding: 0.6rem;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, #c9e1ff, var(--sky), #9accff, #eef6ff, #c9e1ff);
+  box-shadow: 0 34px 60px -34px rgb(11 21 38 / 0.5);
 }
 
 .home .lens-photo {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: 50% 50%;
+  border: 5px solid #fff;
   border-radius: 50%;
-  outline: 2px solid var(--lens);
-  outline-offset: 0.7rem;
-  --blur-from: 24px;
-  animation: home-focus var(--t3) var(--ease) 520ms both;
+  object-fit: cover;
 }
 
-/* ---------- facts ---------- */
-
-.home .facts {
-  padding-block: clamp(1.5rem, 3vw, 2.25rem);
-}
-
-.home .facts-list {
-  display: grid;
+.home .orbit-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
   padding: 0;
   list-style: none;
 }
 
-.home .fact {
-  padding: 1rem 0;
-  border-top: 1px solid var(--rule);
+.home .orbit-list a {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 8px 20px -14px rgb(11 21 38 / 0.45);
+  animation: home-chip var(--t2) var(--ease) calc(var(--i) * 70ms + 200ms) both;
+  transition: background-color var(--t1) linear, color var(--t1) linear, border-color var(--t1) linear;
 }
 
-.home .fact:first-child {
-  border-top: 0;
-}
-
-.home .fact-title {
-  font-size: 1.2rem;
-  font-weight: 800;
-  line-height: 1.25;
-}
-
-.home .fact-text {
-  margin-top: 0.2rem;
-  color: var(--ink-2);
+.home .orbit-list a:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
 }
 
 @media (min-width: 40rem) {
-  .home .facts-list {
-    grid-template-columns: 1fr 1fr;
-    column-gap: 2rem;
+  .home .orbit {
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: clamp(24rem, 50svh, 31rem);
+    aspect-ratio: 1;
+    margin-inline: auto;
+    container-type: inline-size;
   }
 
-  .home .fact:nth-child(2) {
-    border-top: 0;
+  .home .orbit::before,
+  .home .orbit::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  .home .orbit::before {
+    inset: 8%;
+    border: 1px solid rgb(10 106 224 / 0.24);
+  }
+
+  .home .orbit::after {
+    inset: 15%;
+    border: 1px dashed rgb(10 106 224 / 0.2);
+  }
+
+  .home .lens {
+    position: absolute;
+    inset: 19%;
+    width: auto;
+  }
+
+  .home .orbit-list {
+    position: absolute;
+    inset: 0;
+    display: block;
+    margin: 0;
+  }
+
+  .home .orbit-list li {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    transform: translate(-50%, -50%) rotate(calc(var(--i) * 360deg / var(--n) + var(--turn))) translateY(-41cqw)
+      rotate(calc(var(--i) * -360deg / var(--n) - var(--turn)));
+  }
+
+  /* Where the browser can, the orbit turns a little as the page is scrolled past it. */
+  @supports (animation-timeline: view()) {
+    .home .orbit {
+      animation: home-turn linear both;
+      animation-timeline: view();
+    }
   }
 }
 
-@media (min-width: 62rem) {
-  .home .facts-list {
-    grid-template-columns: repeat(4, 1fr);
-    column-gap: 0;
+@media (min-width: 57.5rem) {
+  .home .hero-stage {
+    grid-template-areas: "side orbit hours";
+    grid-template-columns: minmax(12.5rem, 1fr) clamp(24rem, 50svh, 31rem) minmax(11rem, 1fr);
   }
 
-  .home .fact,
-  .home .fact:nth-child(2) {
-    padding: 0.35rem 1.5rem;
-    border-top: 0;
-    border-left: 1px solid var(--rule);
+  .home .hero-side {
+    max-width: 19rem;
   }
 
-  .home .fact:first-child {
-    padding-left: 0;
-    border-left: 0;
+  .home .hero-hours {
+    justify-self: end;
+    max-width: 18rem;
   }
 }
 
-/* ---------- services ---------- */
+.home .hero-facts {
+  display: grid;
+  gap: 1rem 2.5rem;
+  width: min(100%, 74rem);
+  margin: clamp(1rem, 2vw, 1.25rem) auto 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid rgb(10 106 224 / 0.16);
+  list-style: none;
+}
+
+@media (min-width: 40rem) {
+  .home .hero-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.home .fact-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.home .fact-text {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+
+/* ---------- services: a dark panel, one group open at a time ---------- */
+
+.home .services {
+  padding: var(--inset);
+}
+
+.home .showcase {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(2rem, 5vw, 3.75rem) clamp(1.25rem, 4vw, 3.75rem);
+  border-radius: var(--radius);
+  background: radial-gradient(70% 60% at 100% 0%, rgb(33 138 255 / 0.22), transparent 70%), var(--ink);
+  color: #fff;
+}
+
+.home .showcase .intro {
+  color: #a8bad8;
+}
 
 .home .svc-list {
-  border-top: 2px solid var(--ink);
+  margin-top: 1.75rem;
 }
 
 .home .svc {
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
 }
 
 .home .svc-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.2rem 1rem;
+  display: flex;
   align-items: center;
-  padding: 1.15rem 0.5rem 1.15rem 0;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.7rem;
   list-style: none;
-  background: linear-gradient(var(--wash), var(--wash)) no-repeat left / 0% 100%;
-  transition: background-size var(--t2) var(--ease), padding var(--t2) var(--ease);
+  cursor: pointer;
 }
 
 .home .svc-head::-webkit-details-marker {
   display: none;
 }
 
-.home .svc-head:hover,
-.home .svc-head:focus-visible,
-.home .svc[open] > .svc-head {
-  background-size: 100% 100%;
-  padding-left: 1rem;
-}
-
 .home .svc-title {
-  grid-column: 1;
-  font-size: 1.3rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  color: rgb(255 255 255 / 0.56);
+  font-size: clamp(1.35rem, 1rem + 1.3vw, 2.1rem);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  transition: color var(--t2) var(--ease);
 }
 
-.home .svc-summary {
-  grid-column: 1;
-  color: var(--ink-2);
+.home .svc-head:hover .svc-title,
+.home .svc[open] .svc-title {
+  color: #fff;
 }
 
+/* A plus that turns into a cross. */
 .home .svc-chevron {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: 0.7rem;
-  height: 0.7rem;
-  margin-right: 0.5rem;
-  border-right: 2px solid var(--azure);
-  border-bottom: 2px solid var(--azure);
-  transform: translateY(-0.15rem) rotate(45deg);
+  position: relative;
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
   transition: transform var(--t2) var(--ease);
 }
 
-.home .svc[open] > .svc-head .svc-chevron {
-  transform: translateY(0.1rem) rotate(-135deg);
+.home .svc-chevron::before,
+.home .svc-chevron::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 0;
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.6);
 }
 
-@media (min-width: 52rem) {
-  .home .svc-head {
-    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr) auto;
-  }
+.home .svc-chevron::after {
+  transform: rotate(90deg);
+}
 
-  .home .svc-title {
-    grid-column: 1;
-  }
-
-  .home .svc-summary {
-    grid-column: 2;
-  }
-
-  .home .svc-chevron {
-    grid-column: 3;
-    grid-row: 1;
-  }
+.home .svc[open] .svc-chevron {
+  transform: rotate(45deg);
 }
 
 .home .svc-body {
   display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows var(--t2) var(--ease), opacity var(--t2) var(--ease);
+  gap: 1.1rem;
+  padding-bottom: 1.5rem;
 }
 
-@starting-style {
-  .home .svc[open] > .svc-body {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
+.home .svc-photo {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 1.1rem;
+  object-fit: cover;
 }
 
-.home .svc-inner {
-  min-height: 0;
-  overflow: hidden;
+.home .svc-summary {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
-.home .svc-content {
-  display: grid;
-  gap: 1.25rem 3rem;
-  padding: 0.5rem 0.5rem 1.75rem 1rem;
-}
-
-@media (min-width: 52rem) {
-  .home .svc-content {
-    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
-  }
-}
-
-.home .svc-items,
-.home .signs {
-  display: grid;
-  gap: 0.55rem;
-  align-content: start;
+.home .svc-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
   padding: 0;
   list-style: none;
 }
 
-.home .svc-items li,
-.home .signs li {
-  position: relative;
-  padding-left: 1.2rem;
-}
-
-.home .svc-items li::before,
-.home .signs li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.62em;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  border: 2px solid var(--azure);
+.home .svc-items li {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 1.1rem;
+  background: rgb(255 255 255 / 0.06);
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 
 .home .svc-text {
-  display: grid;
-  gap: 1.1rem;
-  align-content: start;
+  margin-top: 0.85rem;
+  color: #c6d3ea;
+  font-size: 0.95rem;
 }
 
-.home .svc-photo {
-  width: min(100%, 26rem);
-  border-radius: 6px;
+.home .showcase-cover {
+  display: none;
+}
+
+@media (min-width: 62rem) {
+  .home .showcase {
+    min-height: 46rem;
+  }
+
+  .home .showcase-head,
+  .home .svc-list {
+    width: 40%;
+  }
+
+  /* The open group and the photo shown before any is open share the right side of the panel. */
+  .home .svc-body,
+  .home .showcase-cover {
+    position: absolute;
+    top: 2.5rem;
+    right: 2.5rem;
+    bottom: 2.5rem;
+    width: calc(60% - 6rem);
+  }
+
+  .home .svc-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow-y: auto;
+    animation: home-rise var(--t2) var(--ease) both;
+  }
+
+  .home .svc-photo {
+    flex: 1 1 0;
+    min-height: 9rem;
+    aspect-ratio: auto;
+  }
+
+  .home .svc-content {
+    flex: none;
+  }
+
+  .home .showcase-cover {
+    display: block;
+  }
+
+  .home .showcase-cover img {
+    width: 100%;
+    height: 100%;
+    border-radius: 1.1rem;
+    object-fit: cover;
+  }
+
+  .home .showcase:has(.svc[open]) .showcase-cover {
+    display: none;
+  }
+}
+
+/* Story mode, set by ScrollShowcase on a roomy screen: the panel holds still while the page moves through the groups. */
+.home .services[data-story] {
+  height: calc(100svh + 7 * 36svh);
+}
+
+.home .services[data-story] .showcase {
+  position: sticky;
+  top: 5.75rem;
+  height: calc(100svh - 6.5rem);
+  min-height: 0;
+}
+
+/* Everything in the held panel also follows the window's height, so all seven names fit a short laptop screen. */
+.home .services[data-story] .showcase {
+  padding-block: clamp(1.25rem, 4svh, 3.75rem);
+}
+
+.home .services[data-story] h2 {
+  font-size: min(clamp(2rem, 1.3rem + 2.8vw, 3.25rem), 6svh);
+}
+
+.home .services[data-story] .svc-list {
+  margin-top: clamp(0.5rem, 2svh, 1.75rem);
+}
+
+.home .services[data-story] .svc-title {
+  font-size: min(clamp(1.35rem, 1rem + 1.3vw, 2.1rem), 4svh);
+}
+
+.home .services[data-story] .svc-head {
+  padding-block: clamp(0.25rem, 0.9svh, 0.7rem);
 }
 
 /* ---------- eye care ---------- */
 
 .home .eye-grid {
   display: grid;
-  gap: 3rem 4.5rem;
+  gap: 1.25rem;
 }
 
-/* On a phone the wrappers vanish and the four blocks read as: facts, slider, steps, photo. */
-.home .eye-main,
-.home .eye-side {
-  display: contents;
+.home .tile {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--mist);
 }
 
 .home .eye-text {
-  order: 1;
   display: grid;
   gap: 1.5rem;
   align-content: start;
 }
 
-.home .eye-slider {
-  order: 2;
+.home .signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+  padding: 0;
+  list-style: none;
 }
 
-.home .eye-steps {
-  order: 3;
-}
-
-.home .eye-surgery {
-  order: 4;
-}
-
-@media (min-width: 62rem) {
-  .home .eye-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .home .eye-main,
-  .home .eye-side {
-    display: grid;
-    gap: 3.5rem;
-    align-content: start;
-  }
-
-  .home .eye-text,
-  .home .eye-slider,
-  .home .eye-steps,
-  .home .eye-surgery {
-    order: 0;
-  }
-}
-
-.home .eye-text h3,
-.home .eye-steps h3 {
-  margin-bottom: 0.75rem;
+.home .signs li {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: var(--wash);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .home .note {
   color: var(--ink-2);
-  font-size: 1rem;
+  font-size: 0.92rem;
 }
 
 .home .urgent {
-  padding-left: 1.1rem;
-  border-left: 4px solid var(--signal);
-  font-weight: 600;
+  padding: 1rem 1.25rem;
+  border-radius: 1.1rem;
+  background: #fdeeec;
+  color: #8c2418;
+  font-weight: 700;
+}
+
+.home .eye-surgery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.home .eye-surgery img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border-radius: var(--radius);
+  object-fit: cover;
+}
+
+.home figcaption {
+  color: var(--ink-2);
+  font-size: 0.875rem;
 }
 
 .home .steps {
   display: grid;
-  gap: 1rem;
+  gap: 0.9rem;
+  margin-top: 1rem;
   padding: 0;
   list-style: none;
   counter-reset: step;
 }
 
 .home .steps li {
-  position: relative;
-  padding-left: 3.1rem;
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: 0.85rem;
+  align-items: start;
   counter-increment: step;
 }
 
 .home .steps li::before {
   content: counter(step);
-  position: absolute;
-  left: 0;
-  top: -0.1rem;
   display: grid;
   place-items: center;
-  width: 2.15rem;
-  height: 2.15rem;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--chart);
-  font-size: 1rem;
+  background: var(--azure);
+  color: #fff;
+  font-size: 0.9rem;
   font-weight: 800;
 }
 
-.home .steps .flow-title {
-  display: block;
-  font-weight: 800;
-}
-
-.home .eye-surgery img,
-.home .about-figure img {
-  width: 100%;
-  border-radius: 6px;
-}
-
-.home figcaption {
-  margin-top: 0.6rem;
-  color: var(--ink-2);
-  font-size: 0.95rem;
+@media (min-width: 62rem) {
+  .home .eye-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 2rem;
+  }
 }
 
 /* The cataract slider. */
@@ -1155,7 +1269,7 @@ html:has(.home) {
   position: relative;
   overflow: hidden;
   aspect-ratio: 4 / 3;
-  border-radius: 6px;
+  border-radius: 1.1rem;
   background: var(--ink);
 }
 
@@ -1193,13 +1307,13 @@ html:has(.home) {
 .home .site-slider-range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
-  background: var(--ink);
+  background: linear-gradient(90deg, #9fb0c9, var(--sky));
 }
 
 .home .site-slider-range::-moz-range-track {
   height: 6px;
   border-radius: 3px;
-  background: var(--ink);
+  background: linear-gradient(90deg, #9fb0c9, var(--sky));
 }
 
 .home .site-slider-range::-webkit-slider-thumb {
@@ -1209,8 +1323,8 @@ html:has(.home) {
   margin-top: calc((6px - 1.9rem) / 2);
   border: 4px solid var(--azure);
   border-radius: 50%;
-  background: var(--chart);
-  box-shadow: 0 0 0 5px rgb(42 111 174 / 0.2);
+  background: #fff;
+  box-shadow: 0 0 0 5px rgb(33 138 255 / 0.2);
 }
 
 .home .site-slider-range::-moz-range-thumb {
@@ -1219,245 +1333,314 @@ html:has(.home) {
   box-sizing: border-box;
   border: 4px solid var(--azure);
   border-radius: 50%;
-  background: var(--chart);
-  box-shadow: 0 0 0 5px rgb(42 111 174 / 0.2);
+  background: #fff;
+  box-shadow: 0 0 0 5px rgb(33 138 255 / 0.2);
 }
 
 .home .site-slider-range:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 4px;
-  border-radius: 6px;
+  border-radius: 999px;
 }
 
 .home .site-slider-ends {
   display: flex;
   justify-content: space-between;
   color: var(--ink-2);
-  font-size: 0.95rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 
 .home .site-slider-caption {
   margin-top: 0;
+  color: var(--ink-2);
+  font-size: 0.875rem;
 }
 
 /* ---------- about ---------- */
 
+.home .about {
+  background: var(--mist);
+}
+
 .home .about-grid {
   display: grid;
-  gap: 2.5rem 4.5rem;
-  grid-template-areas: "text" "building" "flow" "grounds";
+  gap: 2rem;
+  align-items: center;
 }
 
 .home .about-text {
-  grid-area: text;
-  display: grid;
-  gap: 1.1rem;
-  align-content: start;
-}
-
-.home .about-text h2 {
-  margin-bottom: 0.5rem;
-}
-
-.home .about-building {
-  grid-area: building;
-}
-
-.home .about-flow {
-  grid-area: flow;
-}
-
-.home .about-grounds {
-  grid-area: grounds;
-}
-
-.home .about-flow h3 {
-  margin-bottom: 1rem;
-}
-
-@media (min-width: 62rem) {
-  .home .about-grid {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    grid-template-areas: "text building" "flow grounds";
-    align-items: start;
-  }
-}
-
-/* ---------- insurance ---------- */
-
-.home .insurance {
-  padding-block: clamp(2.5rem, 5vw, 4rem);
-}
-
-.home .insurance-grid {
-  display: grid;
-  gap: 1.5rem 4.5rem;
-}
-
-.home .insurance-copy {
   display: grid;
   gap: 1rem;
 }
 
+.home .about-figure {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.home .about-figure img {
+  width: 100%;
+  border-radius: var(--radius);
+  object-fit: cover;
+}
+
+.home .about-grounds {
+  margin-top: 2.5rem;
+}
+
+.home .about-grounds img {
+  max-height: 30rem;
+}
+
+@media (min-width: 62rem) {
+  .home .about-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 3.5rem;
+  }
+}
+
+.home .flow-heading {
+  margin-top: clamp(3.5rem, 7vw, 5.5rem);
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+  font-weight: 500;
+  text-align: center;
+}
+
+/* The path of a visit. Each card stops under the header and the next slides over it. */
+.home .flow {
+  width: min(100%, 46rem);
+  margin: 2rem auto 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.home .flow-card {
+  position: sticky;
+  top: calc(6rem + var(--i) * 0.9rem);
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  column-gap: 1rem;
+  align-content: start;
+  min-height: 11rem;
+  margin-bottom: 1.25rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid #d5e5fb;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--sky) calc(var(--i) * 5%), #fff);
+  box-shadow: 0 -14px 34px -26px rgb(11 21 38 / 0.45);
+  counter-increment: step;
+}
+
+.home .flow-card::before {
+  content: counter(step);
+  grid-row: span 2;
+  color: var(--azure);
+  font-size: 3rem;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.home .flow-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.home .flow-card p {
+  color: var(--ink-2);
+}
+
+/* ---------- insurance ---------- */
+
+.home .insurance-panel {
+  display: grid;
+  gap: 1.5rem;
+  padding: clamp(1.75rem, 4vw, 3.25rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: radial-gradient(60% 120% at 0% 0%, rgb(33 138 255 / 0.16), transparent 70%), var(--wash);
+}
+
+.home .insurance-copy {
+  display: grid;
+  gap: 0.75rem;
+}
+
 @media (min-width: 52rem) {
-  .home .insurance-grid {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  .home .insurance-panel {
+    grid-template-columns: 1fr 1.4fr;
+    column-gap: 3rem;
   }
 }
 
 /* ---------- visit ---------- */
 
+.home .visit {
+  padding: var(--inset);
+}
+
+.home .visit-panel {
+  padding-block: clamp(3rem, 7vw, 5.5rem);
+  border-radius: var(--radius);
+  background: radial-gradient(60% 70% at 0% 100%, rgb(33 138 255 / 0.25), transparent 70%), var(--ink);
+  color: #fff;
+}
+
+.home .visit-panel a {
+  color: #a9d0ff;
+}
+
+.home .visit-panel a:hover {
+  color: #fff;
+}
+
 .home .visit-grid {
   display: grid;
-  gap: 2.5rem 4.5rem;
-}
-
-@media (min-width: 62rem) {
-  .home .visit-grid {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
-
-.home .visit-main h2 {
-  margin-bottom: 1.5rem;
+  gap: 2.5rem;
 }
 
 .home .visit-list {
   display: grid;
-  border-top: 1px solid var(--rule-light);
+  gap: 0;
+  margin-top: 1.75rem;
 }
 
 .home .visit-list > div {
   display: grid;
   gap: 0.1rem 1.5rem;
-  padding: 0.9rem 0;
-  border-bottom: 1px solid var(--rule-light);
-}
-
-@media (min-width: 40rem) {
-  .home .visit-list > div {
-    grid-template-columns: 8rem minmax(0, 1fr);
-  }
+  padding-block: 0.8rem;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
 }
 
 .home .visit-list dt {
-  color: var(--lens);
-  font-weight: 600;
+  color: #93a8cc;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .home .visit-list dd {
   overflow-wrap: anywhere;
 }
 
-/* The phone number and the email are the things people tap, so they get a full size target, and a long address wraps instead of widening the page at 320 px. */
-.home .visit-list dd a,
-.home .footer address a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  overflow-wrap: anywhere;
-}
-
-.home .visit-list dd a {
-  font-weight: 600;
+@media (min-width: 40rem) {
+  .home .visit-list > div {
+    grid-template-columns: 6.5rem 1fr;
+  }
 }
 
 .home .visit-find {
   display: grid;
   gap: 1rem;
   align-content: start;
+  justify-items: start;
 }
 
-.home .visit-find .cta {
-  justify-self: start;
+.home .visit-panel .cta-light {
+  background: #fff;
+  color: var(--ink);
+}
+
+.home .visit-panel .cta-light:hover {
+  background: var(--sky);
+  color: #fff;
 }
 
 .home .emergency {
-  padding: 1.1rem 1.25rem;
-  border-radius: 6px;
-  background: var(--chart);
-  color: var(--ink);
-  font-weight: 600;
+  margin-top: 0.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid rgb(255 122 107 / 0.4);
+  border-radius: 1.1rem;
+  background: rgb(255 122 107 / 0.1);
+  font-weight: 700;
 }
 
-.home .emergency .mark-24 {
-  --mark: var(--signal);
+/* The phone number and the email are the things people tap, so they get a full height target. */
+.home .visit-list dd a {
+  display: inline-block;
+  min-height: 2rem;
+  font-weight: 700;
+}
+
+@media (min-width: 62rem) {
+  .home .visit-grid {
+    grid-template-columns: 1.15fr 1fr;
+    column-gap: 4rem;
+  }
 }
 
 /* ---------- sign in doors ---------- */
 
-.home .doors-list .site-doors {
+.home .site-doors {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding: 0;
   list-style: none;
 }
 
 @media (min-width: 46rem) {
-  .home .doors-list .site-doors {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .home .site-doors {
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
   }
 }
 
-/* With text enlarged to 200 percent on a phone a long word may not fit a door: break it rather than scroll sideways. */
-.home .site-doors .site-door-title,
-.home .site-doors .site-door-blurb {
+/* With text enlarged to 200 percent on a phone a long word may not fit a door: let it break rather than spill. */
+.home .site-door {
   overflow-wrap: anywhere;
 }
 
 .home .site-doors .site-door {
+  position: relative;
   display: grid;
   gap: 0.35rem;
   height: 100%;
-  padding: 1.5rem 1.6rem;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
-  background: var(--chart);
+  padding: 1.75rem 4rem 1.75rem 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
   color: var(--ink);
   text-decoration: none;
-  transition: background-color var(--t1) linear, color var(--t1) linear;
+  transition: border-color var(--t1) linear, box-shadow var(--t2) var(--ease), transform var(--t2) var(--ease);
 }
 
-.home .site-doors .site-door .site-door-title {
-  font-size: 1.5rem;
-  letter-spacing: -0.01em;
+.home .site-doors .site-door::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 1.75rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-top: 2px solid var(--azure);
+  border-right: 2px solid var(--azure);
+  transform: translateY(-50%) rotate(45deg);
 }
 
 .home .site-doors .site-door:hover {
-  background: var(--ink);
-  color: var(--chart);
+  border-color: var(--sky);
+  box-shadow: 0 22px 44px -28px rgb(10 106 224 / 0.55);
+  transform: translateY(-3px);
 }
 
-.home .site-doors .site-door:hover .site-door-blurb {
-  color: var(--lens);
+.home .site-doors .site-door-title {
+  font-size: 1.3rem;
 }
 
 .home .doors-request {
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
 }
 
-/* ---------- footer ---------- */
+/* ---------- footer: sky rising from the bottom edge ---------- */
 
 .home .footer {
-  padding-block: clamp(2.25rem, 5vw, 3.5rem);
-  background: var(--ink);
-  color: var(--chart);
-  font-size: 1rem;
-}
-
-.home .footer a {
-  color: var(--lens);
-}
-
-.home .footer a:hover {
-  color: var(--chart);
-}
-
-.home .footer :focus-visible {
-  outline-color: var(--lens);
+  padding-block: clamp(3rem, 6vw, 4.5rem);
+  background:
+    radial-gradient(60% 90% at 12% 110%, rgb(33 138 255 / 0.45), transparent 65%),
+    radial-gradient(50% 80% at 62% 115%, rgb(125 196 255 / 0.55), transparent 65%),
+    radial-gradient(50% 90% at 96% 105%, rgb(10 106 224 / 0.35), transparent 65%),
+    linear-gradient(180deg, #fff, #e4f0ff);
+  color: var(--ink);
+  font-size: 0.95rem;
 }
 
 .home .footer-grid {
@@ -1472,8 +1655,9 @@ html:has(.home) {
 }
 
 .home .footer-name {
-  font-size: 1.2rem;
+  font-size: 1.3rem;
   font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .home .footer address {
@@ -1483,11 +1667,17 @@ html:has(.home) {
   overflow-wrap: anywhere;
 }
 
+.home .footer a {
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .home .footer .credits {
   display: grid;
   gap: 0.5rem;
-  color: rgb(251 253 255 / 0.78);
-  font-size: 0.9rem;
+  align-content: start;
+  color: var(--ink-2);
+  font-size: 0.875rem;
 }
 
 /* ---------- reveal on scroll: hidden only once scripts have started, so no script means no hiding ---------- */
@@ -1498,7 +1688,7 @@ html:has(.home) {
 
 html.js .home .site-reveal:not(.is-in) {
   opacity: 0;
-  transform: translateY(14px);
+  transform: translateY(18px);
 }
 
 /* ---------- reduced motion: one block, everything off, everything visible ---------- */

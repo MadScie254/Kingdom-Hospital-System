@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BedDouble, Bell, CalendarDays, ChevronDown, FlaskConical, Globe, LayoutDashboard, LogOut, Menu, Pill, Receipt, RefreshCw, Search, Settings, ShieldOff, Users, X } from "lucide-react";
+import { BedDouble, Bell, CalendarDays, ChevronDown, FlaskConical, Globe, LayoutDashboard, LogOut, Menu, Pill, Receipt, RefreshCw, Settings, ShieldOff, Users, X } from "lucide-react";
 import clsx from "clsx";
 import { bestMatch, visibleNav, type NavGroup } from "@/lib/nav";
-import { canOpen, canRead, ROLE_LABEL, type Role } from "@/lib/access";
+import { canOpen, ROLE_LABEL, type Role } from "@/lib/access";
+import { CommandPalette } from "./command-palette";
 import { ForcePassword } from "./force-password";
 import { loadAll, signOut, useDB, usePending, useStatus, useUser } from "@/lib/store";
 import { Avatar, ToastHost } from "./ui";
@@ -73,34 +74,6 @@ function Sidebar({ onNavigate, groups, pending }: { onNavigate?: () => void; gro
   );
 }
 
-function GlobalSearch() {
-  const { patients } = useDB();
-  const [q, setQ] = useState("");
-  const router = useRouter();
-  const hits = useMemo(() => {
-    const n = q.trim().toLowerCase();
-    return n.length < 2 ? [] : patients.filter((p) => p.name.toLowerCase().includes(n) || p.mrn.toLowerCase().includes(n) || p.phone.replace(/\s/g, "").includes(n.replace(/\s/g, ""))).slice(0, 6);
-  }, [q, patients]);
-  return (
-    <div className="relative w-full max-w-md">
-      <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-      <input className="input h-9 bg-surface pl-9" placeholder="Search patients" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a patient" />
-      {hits.length > 0 && (
-        <ul className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-lg border border-line bg-white shadow-xl">
-          {hits.map((p) => (
-            <li key={p.id}>
-              <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface" onClick={() => { setQ(""); router.push(`/patients/${p.id}`); }}>
-                <Avatar name={p.name} size={28} />
-                <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{p.name}</span><span className="block text-xs text-muted">{p.mrn} &nbsp;{p.phone}</span></span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 const QUICK = [
   { label: "Home", href: "/dashboard", icon: LayoutDashboard }, { label: "Patients", href: "/patients", icon: Users },
   { label: "Schedule", href: "/appointments", icon: CalendarDays }, { label: "Lab", href: "/lab", icon: FlaskConical },
@@ -110,14 +83,14 @@ const QUICK = [
 function BottomNav({ role, onMore }: { role: Role | undefined; onMore: () => void }) {
   const pathname = usePathname();
   const items = QUICK.filter((i) => canOpen(role, i.href)).slice(0, 4);
-  const tab = "flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium";
+  const tab = "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-bold transition-colors";
   return (
-    <nav aria-label="Quick links" className="no-print fixed inset-x-0 bottom-0 z-40 grid border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
+    <nav aria-label="Quick links" className="no-print fixed inset-x-2.5 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 grid gap-1 rounded-full border border-line bg-white p-1.5 shadow-[0_14px_34px_-14px_rgb(11_21_38/0.35)] lg:hidden" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
       {items.map((i) => {
         const on = pathname === i.href || pathname.startsWith(i.href + "/");
-        return <Link key={i.href} href={i.href} className={clsx(tab, on ? "text-brand" : "text-muted")} aria-current={on ? "page" : undefined}><i.icon size={20} strokeWidth={on ? 2.2 : 1.8} />{i.label}</Link>;
+        return <Link key={i.href} href={i.href} className={clsx(tab, on ? "bg-ink text-white" : "text-muted")} aria-current={on ? "page" : undefined}><i.icon size={19} strokeWidth={on ? 2.2 : 1.8} />{i.label}</Link>;
       })}
-      <button className={clsx(tab, "text-muted")} onClick={onMore}><Menu size={20} strokeWidth={1.8} />More</button>
+      <button type="button" className={clsx(tab, "text-muted")} onClick={onMore}><Menu size={19} strokeWidth={1.8} />More</button>
     </nav>
   );
 }
@@ -145,7 +118,7 @@ function NotificationBell({ notices }: { notices: Notice[] }) {
         {total > 0 && <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[10px] font-semibold text-white">{total}</span>}
       </button>
       {open && (
-        <div className="fixed inset-x-2 top-[3.75rem] z-50 overflow-hidden rounded-lg border border-line bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[19rem]" role="region" aria-label="Notifications">
+        <div className="fixed inset-x-2 top-[4.5rem] z-50 overflow-hidden rounded-[14px] border border-line bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[19rem]" role="region" aria-label="Notifications">
           <div className="border-b border-line-2 px-3.5 py-2 text-xs font-medium text-muted">Needs attention</div>
           {notices.length === 0 ? (
             <p className="px-3.5 py-4 text-[13px] text-muted">Nothing needs attention right now.</p>
@@ -197,7 +170,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }), [role, pending, labOrders, medicines]);
   if (status !== "ready") {
     return (
-      <div className="grid min-h-screen place-items-center bg-surface p-6 text-center">
+      <div className="sky-wash grid min-h-screen place-items-center p-6 text-center">
         <div>
           <Logo height={64} className="mx-auto" />
           {status === "error" ? (
@@ -213,32 +186,33 @@ export function Shell({ children }: { children: React.ReactNode }) {
   if (user?.mustChange) return <ForcePassword />;
   return (
     <div className="app-shell min-h-screen">
-      <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-[264px] border-r border-line bg-white lg:block"><Sidebar groups={groups} pending={pending} /></aside>
+      <aside className="no-print fixed inset-y-3 left-3 z-40 hidden w-[248px] overflow-hidden rounded-[22px] border border-line bg-white shadow-[0_24px_50px_-40px_rgb(11_21_38/0.45)] lg:block"><Sidebar groups={groups} pending={pending} /></aside>
       {mobile && (
         <div className="no-print fixed inset-0 z-50 lg:hidden">
-          <div className="drawer-scrim absolute inset-0 bg-ink/60" onClick={() => setMobile(false)} />
-          <aside className="drawer-panel absolute inset-y-0 left-0 w-[288px] max-w-[86vw] bg-white">
+          <div className="drawer-scrim absolute inset-0 bg-ink/50" onClick={() => setMobile(false)} />
+          <aside className="drawer-panel absolute inset-y-2 left-2 w-[288px] max-w-[86vw] overflow-hidden rounded-[22px] bg-white">
             <button className="btn btn-ghost btn-icon absolute right-2 top-3" onClick={() => setMobile(false)} aria-label="Close menu"><X size={16} /></button>
             <Sidebar groups={groups} pending={pending} onNavigate={() => setMobile(false)} />
           </aside>
         </div>
       )}
-      <div className="app-main lg:ml-[264px]">
-        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-white px-4 pt-[env(safe-area-inset-top)] sm:px-6">
-          <button className="btn btn-ghost btn-icon lg:hidden" onClick={() => setMobile(true)} aria-label="Open menu"><Menu size={18} /></button>
-          {role && canRead(role, "patients") ? <GlobalSearch /> : <span className="text-[13px] font-medium text-muted">{role ? ROLE_LABEL[role] : ""}</span>}
-          <div className="ml-auto flex items-center gap-1.5">
-            <button className="btn btn-ghost btn-icon" onClick={() => loadAll()} aria-label="Refresh records"><RefreshCw size={15} /></button>
-            <span className="hidden pr-3 text-xs text-muted md:block">{dayName(ANCHOR)}, {fmtDate(ANCHOR)}</span>
+      <div className="app-main lg:ml-[272px]">
+        <header className="no-print sticky top-0 z-30 bg-surface/95 px-2.5 pb-1 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:px-4 lg:pt-3">
+          <div className="flex h-14 items-center gap-2 rounded-full border border-line bg-white pl-2 pr-2 shadow-[0_14px_34px_-28px_rgb(11_21_38/0.45)] sm:gap-3">
+            <button className="btn btn-ghost btn-icon lg:hidden" onClick={() => setMobile(true)} aria-label="Open menu"><Menu size={18} /></button>
+            <CommandPalette role={role} />
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+            <button className="btn btn-ghost btn-icon max-sm:hidden" onClick={() => loadAll()} aria-label="Refresh records"><RefreshCw size={15} /></button>
+            <span className="hidden pr-2 text-xs font-semibold text-muted xl:block">{dayName(ANCHOR)}, {fmtDate(ANCHOR)}</span>
             <NotificationBell notices={notices} />
             <div className="relative">
-              <button className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-surface" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu">
+              <button className="flex items-center gap-2 rounded-full py-1 pl-1 pr-1.5 hover:bg-brand-50" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu">
                 <Avatar name={user?.name || "User"} size={30} />
-                <span className="hidden text-left leading-tight sm:block"><span className="block text-[13px] font-medium">{user?.name}</span><span className="block text-[11.5px] text-muted">{role ? ROLE_LABEL[role] : ""}</span></span>
+                <span className="hidden text-left leading-tight md:block"><span className="block text-[13px] font-medium">{user?.name}</span><span className="block text-[11.5px] text-muted">{role ? ROLE_LABEL[role] : ""}</span></span>
                 <ChevronDown size={14} className="text-faint" />
               </button>
               {menu && (
-                <div className="absolute right-0 top-11 z-50 w-52 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
+                <div className="absolute right-0 top-12 z-50 w-56 overflow-hidden rounded-[14px] border border-line bg-white py-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
                   <div className="border-b border-line-2 px-3.5 py-2 text-xs text-muted [overflow-wrap:anywhere]">{user?.email}</div>
                   <Link href="/settings" onClick={() => setMenu(false)} className="flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] hover:bg-surface"><Settings size={15} />Settings</Link>
                   <a href="/" onClick={() => setMenu(false)} className="flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] hover:bg-surface"><Globe size={15} />Hospital website</a>
@@ -247,8 +221,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               )}
             </div>
           </div>
+          </div>
         </header>
-        <main className="mx-auto max-w-[1400px] px-4 py-6 pb-28 sm:px-6 lg:px-8 lg:pb-8">{canOpen(role, pathname) ? children : <NoAccess role={role} />}</main>
+        <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-4 sm:px-6 lg:px-5 lg:pb-8"><div key={pathname} className="page-in">{canOpen(role, pathname) ? children : <NoAccess role={role} />}</div></main>
       </div>
       <BottomNav role={role} onMore={() => setMobile(true)} />
       <ToastHost />

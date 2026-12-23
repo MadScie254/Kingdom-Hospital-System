@@ -1,34 +1,57 @@
 @import "tailwindcss";
 
+/* One typeface for the website and the portal, served from this site. */
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: "IBM Plex Sans Variable", system-ui, "Segoe UI", Roboto, sans-serif;
-  --color-ink: #17212b;
-  --color-ink-2: #1f2d3a;
-  --color-ink-3: #2a3b4b;
-  --color-brand: #2a6fae;
-  --color-brand-700: #225c92;
-  --color-brand-100: #d5e6f5;
-  --color-brand-50: #eaf3fb;
+  --font-sans: "Manrope", system-ui, "Segoe UI", Roboto, sans-serif;
+  --color-ink: #0b1526;
+  --color-ink-2: #13213a;
+  --color-ink-3: #1e3154;
+  --color-brand: #0a6ae0;
+  --color-brand-700: #0857b8;
+  --color-brand-100: #d3e6ff;
+  --color-brand-50: #ecf4ff;
+  --color-sky: #218aff;
   --color-steel: #0f766e;
   --color-steel-50: #e6f4f2;
   --color-gold: #b58a2b;
   --color-gold-50: #faf3e0;
-  --color-surface: #f4f5f7;
-  --color-line: #dde1e6;
-  --color-line-2: #eaedf0;
-  --color-text: #18222b;
-  --color-muted: #59646e;
-  --color-faint: #68737d;
+  --color-surface: #f4f8fd;
+  --color-line: #dfe7f3;
+  --color-line-2: #ebf1f9;
+  --color-text: #101b2e;
+  --color-muted: #4f5f7a;
+  --color-faint: #64738c;
   --color-ok: #15803d;
   --color-ok-50: #e7f5ec;
   --color-warn: #a35a06;
   --color-warn-50: #fdf1dc;
   --color-bad: #b42318;
   --color-bad-50: #fceceb;
-  --color-info: #2a6fae;
-  --color-info-50: #eaf3fb;
-  --radius-control: 6px;
-  --radius-card: 10px;
+  --color-info: #0a6ae0;
+  --color-info-50: #ecf4ff;
+  --radius-control: 10px;
+  --radius-card: 18px;
+}
+
+/* The sky rising from the foot of a panel, and the hospital photo framed as an iris. Shared with the sign in pages. */
+@utility sky-wash {
+  background: radial-gradient(90% 55% at 50% 104%, rgb(33 138 255 / 0.22), transparent 70%), linear-gradient(180deg, #fff 0%, #f4f9ff 46%, #dcecff 100%);
+}
+@utility iris {
+  display: block;
+  padding: 0.6rem;
+  border-radius: 9999px;
+  background: conic-gradient(from 210deg, #c9e1ff, #218aff, #9accff, #eef6ff, #c9e1ff);
+  box-shadow: 0 34px 60px -34px rgb(11 21 38 / 0.5);
+  & img { width: 100%; height: 100%; border: 5px solid #fff; border-radius: 9999px; object-fit: cover; }
 }
 
 :root { color-scheme: light; }
@@ -45,55 +68,59 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
+  font-weight: 500;
   font-feature-settings: "tnum" 1, "lnum" 1;
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3 { letter-spacing: -0.01em; }
-:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
+h1, h2, h3 { letter-spacing: -0.02em; }
+/* In the base layer so a field's own focus ring replaces this one instead of doubling it. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 8px; }
+}
 ::selection { background: var(--color-brand-100); }
 
 @layer components {
-  .card { @apply bg-white border border-line rounded-[10px]; box-shadow: 0 1px 2px rgba(11, 43, 38, 0.04); }
-  .card-head { @apply flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line-2; }
-  .card-title { @apply text-[15px] font-semibold text-text; }
+  .card { @apply bg-white border border-line rounded-[18px]; box-shadow: 0 1px 2px rgba(11, 21, 38, 0.04), 0 18px 40px -34px rgba(11, 21, 38, 0.32); }
+  .card-head { @apply flex items-center justify-between gap-3 px-5 py-4 border-b border-line-2; }
+  .card-title { @apply text-[15px] font-bold text-text; }
   .card-pad { @apply p-5; }
 
-  .btn { @apply inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-[6px] text-[13px] font-medium whitespace-nowrap border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
-  .btn-primary { @apply bg-brand text-white border-brand hover:bg-brand-700; }
-  .btn-secondary { @apply bg-white text-text border-line hover:bg-surface hover:border-[#c7ced6]; }
-  .btn-ghost { @apply bg-transparent text-muted border-transparent hover:bg-surface hover:text-text; }
+  .btn { @apply inline-flex items-center justify-center gap-2 h-9 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply bg-brand text-white border-brand hover:bg-ink hover:border-ink; }
+  .btn-secondary { @apply bg-white text-text border-line hover:border-brand hover:text-brand; }
+  .btn-ghost { @apply bg-transparent text-muted border-transparent hover:bg-brand-50 hover:text-brand; }
   .btn-danger { @apply bg-white text-bad border-line hover:bg-bad-50 hover:border-[#efc4c0]; }
-  .btn-sm { @apply h-8 px-2.5 text-xs; }
-  .btn-icon { @apply h-8 w-8 px-0; }
+  .btn-sm { @apply h-8 px-3 text-xs; }
+  .btn-icon { @apply h-9 w-9 px-0; }
 
-  .input { @apply w-full h-9 px-3 rounded-[6px] border border-line bg-white text-[13px] text-text placeholder:text-faint transition-colors hover:border-[#c3cad2] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15; }
-  textarea.input { @apply h-auto py-2 leading-relaxed; }
-  select.input { @apply pr-8 appearance-none bg-no-repeat; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a6882' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: right 10px center; }
-  .label { @apply block text-xs font-medium text-muted mb-1.5; }
+  .input { @apply w-full h-10 px-3.5 rounded-[10px] border border-line bg-white text-[13px] text-text placeholder:text-faint transition-colors hover:border-[#bccbe2] focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15; }
+  textarea.input { @apply h-auto py-2.5 leading-relaxed; }
+  select.input { @apply pr-8 appearance-none bg-no-repeat; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234f5f7a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: right 12px center; }
+  .label { @apply block text-xs font-semibold text-muted mb-1.5; }
 
-  .badge { @apply inline-flex items-center gap-1.5 h-[22px] px-2 rounded-full text-xs font-medium border whitespace-nowrap; }
+  .badge { @apply inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-semibold border whitespace-nowrap; }
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; opacity: 0.9; }
   .badge-plain::before { display: none; }
   .b-ok { @apply bg-ok-50 text-ok border-[#bfe3cc]; }
   .b-warn { @apply bg-warn-50 text-warn border-[#f1d8a8]; }
   .b-bad { @apply bg-bad-50 text-bad border-[#f2c6c2]; }
-  .b-info { @apply bg-info-50 text-info border-[#c9dcef]; }
+  .b-info { @apply bg-info-50 text-info border-[#c4dcfb]; }
   .b-mute { @apply bg-surface text-muted border-line; }
   .b-steel { @apply bg-steel-50 text-steel border-[#bfe0db]; }
 
   .tbl { @apply w-full border-collapse text-[13px]; }
-  .tbl thead th { @apply sticky top-0 bg-[#f7f8fa] text-left text-xs font-semibold text-muted px-4 py-2.5 border-b border-line whitespace-nowrap select-none; }
+  .tbl thead th { @apply sticky top-0 bg-[#f7faff] text-left text-xs font-bold text-muted px-4 py-3 border-b border-line whitespace-nowrap select-none; }
   .tbl tbody td { @apply px-4 py-3 border-b border-line-2 align-middle; }
   .tbl tbody tr:last-child td { @apply border-b-0; }
   .tbl tbody tr { @apply transition-colors; }
-  .tbl tbody tr:hover { background: #f9fafc; }
+  .tbl tbody tr:hover { background: #f5f9ff; }
   .num { @apply text-right tabular-nums whitespace-nowrap; }
 
-  .nav-link { @apply flex items-center gap-2.5 h-9 px-3 rounded-[6px] text-[13px] text-[#3f4a55] hover:bg-surface hover:text-text transition-colors; }
-  .nav-link[data-active="true"] { @apply bg-brand-50 text-brand font-medium; }
-  .nav-sub { @apply flex items-center h-8 pl-[38px] pr-3 rounded-[6px] text-[13px] text-muted hover:text-text hover:bg-surface transition-colors; }
-  .nav-sub[data-active="true"] { @apply text-brand font-medium; box-shadow: inset 2px 0 0 var(--color-brand); }
+  .nav-link { @apply flex items-center gap-3 h-10 px-3.5 rounded-full text-[13px] font-semibold text-[#3a4a66] hover:bg-brand-50 hover:text-brand transition-colors; }
+  .nav-link[data-active="true"] { @apply bg-ink text-white; }
+  .nav-sub { @apply flex items-center h-8 ml-5 pl-5 pr-3 border-l border-line text-[13px] text-muted hover:text-brand hover:border-brand transition-colors; }
+  .nav-sub[data-active="true"] { @apply text-brand font-bold border-brand; }
 
   .kv { @apply grid grid-cols-[130px_1fr] gap-x-4 gap-y-2.5 text-[13px]; }
   .kv dt { @apply text-muted; }
@@ -102,17 +129,21 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 
 @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .drawer-panel { animation: slide-in 0.18s ease-out; }
 .drawer-scrim { animation: fade-in 0.18s ease-out; }
+/* A screen's content fades in. No transform here: that would pin its drawers to the content instead of the window. */
+.page-in { animation: fade-in 0.25s ease-out; }
+.screen-in { animation: rise-in 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .drawer-panel, .drawer-scrim { animation: none; }
+  .drawer-panel, .drawer-scrim, .screen-in, .page-in { animation: none; }
   * { transition: none !important; }
 }
 
 .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
-.scroll-thin::-webkit-scrollbar-thumb { background: #cdd3da; border-radius: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #c5d3ea; border-radius: 8px; }
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }
-.sidebar-scroll::-webkit-scrollbar-thumb { background: #cdd3da; border-radius: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: #c5d3ea; border-radius: 6px; }
 
 @media print {
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -124,5 +155,6 @@ h1, h2, h3 { letter-spacing: -0.01em; }
   main { padding: 0 !important; }
   .app-shell { display: block !important; }
   .app-main { margin: 0 !important; }
+  .page-in { animation: none; }
 }
 .print-only { display: none; }

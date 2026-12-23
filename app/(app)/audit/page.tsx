@@ -168,7 +168,7 @@ export default function Page() {
           )
         ) : (
           <>
-            <div className="hidden grid-cols-[64px_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1fr)] gap-x-4 border-b border-line bg-[#f7f8fa] px-5 py-2.5 text-xs font-semibold text-muted sm:grid" aria-hidden>
+            <div className="hidden grid-cols-[64px_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1fr)] gap-x-4 border-b border-line bg-[#f6f9fe] px-5 py-2.5 text-xs font-semibold text-muted sm:grid" aria-hidden>
               <span>Time</span><span>Who</span><span>What happened</span><span>Record</span>
             </div>
             {days.map((g) => {

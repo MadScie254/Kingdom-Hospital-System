@@ -31,9 +31,9 @@ test("the share image is under 150 KB and the photos together are under 400 KB",
 
 test("the typeface is self hosted as one latin file with its license beside it", () => {
   const fonts = join(process.cwd(), "public", "fonts");
-  const file = join(fonts, "atkinson-hyperlegible-next-latin-wght-normal.woff2");
+  const file = join(fonts, "manrope-latin-wght-normal.woff2");
   assert.ok(existsSync(file), "the font file is missing");
   assert.ok(kb(file) < 60, `the font is ${Math.round(kb(file))} KB`);
   assert.ok(existsSync(join(fonts, "OFL.txt")), "the font license is missing");
-  assert.deepEqual(readdirSync(fonts).filter((f) => f.endsWith(".woff2")), ["atkinson-hyperlegible-next-latin-wght-normal.woff2"], "one font file only, so the Worker bundle stays small");
+  assert.deepEqual(readdirSync(fonts).filter((f) => f.endsWith(".woff2")), ["manrope-latin-wght-normal.woff2"], "one font file only, so the Worker bundle stays small");
 });

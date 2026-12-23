@@ -1,46 +1,45 @@
 import { PHOTOS, SERVICE_GROUPS, type Photo } from "@/lib/site-content";
 import { Pic } from "./pic";
 
-/** Photos that belong to a group. They sit inside the closed details, so they are not fetched until someone opens the group. */
-const GROUP_PHOTO: Partial<Record<string, Photo>> = {
+/** The photo beside each group. It sits inside the closed details, so it is not fetched until the group is opened. */
+const GROUP_PHOTO: Record<string, Photo> = {
+  eye: PHOTOS["eye-surgery"],
+  theatre: PHOTOS["eye-surgery"],
+  dental: PHOTOS.building,
   hospital: PHOTOS.ward,
+  "mother-child": PHOTOS.grounds,
+  testing: PHOTOS.laboratory,
   "lab-pharmacy": PHOTOS.laboratory,
 };
 
 /**
- * The services directory: seven groups, each a native details element. It opens and closes with the keyboard and with no JavaScript,
- * and home.css gives the opening a smooth height change.
+ * The services directory: seven groups, each a native details element with a shared name, so opening one closes the others.
+ * It works with the keyboard and with no JavaScript. On a wide screen home.css sets the names down the left and shows the open
+ * group on the right, and ScrollShowcase turns through them as the page is scrolled.
  */
 export function Services() {
   return (
     <div className="svc-list">
-      {SERVICE_GROUPS.map((group) => {
-        const photo = GROUP_PHOTO[group.id];
-        return (
-          <details key={group.id} className="svc" id={`service-${group.id}`}>
-            <summary className="svc-head">
-              <h3 className="svc-title">{group.title}</h3>
-              <span className="svc-summary">{group.summary}</span>
-              <span className="svc-chevron" aria-hidden="true" />
-            </summary>
-            <div className="svc-body">
-              <div className="svc-inner">
-                <div className="svc-content">
-                  <ul className="svc-items">
-                    {group.items.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                  <div className="svc-text">
-                    <p>{group.detail}</p>
-                    {photo ? <Pic photo={photo} className="svc-photo" /> : null}
-                  </div>
-                </div>
-              </div>
+      {SERVICE_GROUPS.map((group) => (
+        <details key={group.id} className="svc" id={`service-${group.id}`} name="service">
+          <summary className="svc-head">
+            <h3 className="svc-title">{group.title}</h3>
+            <span className="svc-chevron" aria-hidden="true" />
+          </summary>
+          <div className="svc-body">
+            <Pic photo={GROUP_PHOTO[group.id]} className="svc-photo" />
+            <div className="svc-content">
+              <p className="svc-summary">{group.summary}</p>
+              <ul className="svc-items">
+                {group.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <p className="svc-text">{group.detail}</p>
             </div>
-          </details>
-        );
-      })}
+          </div>
+        </details>
+      ))}
     </div>
   );
 }

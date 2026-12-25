@@ -366,7 +366,7 @@ function Done({ title, text, handover, onClose }: { title: string; text: string;
       <h1>{title}</h1>
       <p className="kw-lead">{text}</p>
       {handover && (
-        <blockquote className="kw-handover"><small>Left for you by {handover.from}, {handover.shift}</small>{handover.text}</blockquote>
+        <blockquote className="kw-handover"><small>Left for you by {handover.from}, {handover.shift}</small><q>{handover.text}</q></blockquote>
       )}
       <div className="kw-again">
         <button type="button" className="kw-primary" autoFocus onClick={onClose}>Done</button>

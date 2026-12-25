@@ -61,7 +61,7 @@ export function Phone() {
           <h1>{done.title}</h1>
           <p className="kp-lead">{done.text}</p>
           {done.handover && (
-            <blockquote className="kp-handover"><small>Left for you by {done.handover.from}, {done.handover.shift}</small>{done.handover.text}</blockquote>
+            <blockquote className="kp-handover"><small>Left for you by {done.handover.from}, {done.handover.shift}</small><q>{done.handover.text}</q></blockquote>
           )}
         </>
       );

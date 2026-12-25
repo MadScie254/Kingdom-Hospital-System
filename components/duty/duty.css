@@ -99,8 +99,10 @@
 .kw-holdwrap .fill { stroke: var(--red); stroke-dasharray: 597; stroke-dashoffset: 597; }
 .kw-holdwrap.holding .fill { stroke-dashoffset: 0; transition: stroke-dashoffset 1s linear; }
 
-.kw-handover { margin: 16px 0; padding: 2px 0 2px 16px; border-left: 4px solid var(--red); font-size: 17px; line-height: 1.5; text-align: left; }
-.kw-handover small { display: block; font-size: 13px; color: var(--soft); }
+.kw-handover { margin: 16px 0; text-align: left; }
+.kw-handover small { display: block; margin-bottom: 4px; font-size: 13px; color: var(--soft); }
+.kw-handover q { display: block; padding-left: .45em; text-indent: -.45em; font-size: 19px; font-weight: 700; line-height: 1.45; quotes: "\201C" "\201D"; }
+.kw-handover q::before, .kw-handover q::after { color: var(--red); }
 .kw-again { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 18px; font-size: 13px; color: var(--faint); }
 
 /* the dial */
@@ -170,8 +172,10 @@
 .kp-primary { display: block; width: 100%; margin-top: 4px; padding: 15px; border: 0; border-radius: 999px; background: var(--blue); color: #fff; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; }
 .kp-primary:disabled { opacity: .55; }
 .kp-problem { min-height: 20px; margin: 8px 0; font-size: 14px; font-weight: 700; color: #b0321f; }
-.kp-handover { margin: 18px 0 0; padding: 2px 0 2px 16px; border-left: 4px solid var(--red); font-size: 17px; line-height: 1.5; text-align: left; }
-.kp-handover small { display: block; font-size: 13px; color: #46587a; }
+.kp-handover { margin: 18px 0 0; text-align: left; }
+.kp-handover small { display: block; margin-bottom: 4px; font-size: 13px; color: #46587a; }
+.kp-handover q { display: block; padding-left: .45em; text-indent: -.45em; font-size: 19px; font-weight: 700; line-height: 1.45; quotes: "\201C" "\201D"; }
+.kp-handover q::before, .kp-handover q::after { color: var(--red); }
 .kp-eye { display: block; width: 120px; height: auto; margin: 4px auto 14px; animation: kp-blink .65s var(--ease) .15s 1; }
 @keyframes kp-blink { 0%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.08); } }
 

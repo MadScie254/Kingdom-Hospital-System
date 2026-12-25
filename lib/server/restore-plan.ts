@@ -16,12 +16,15 @@ export function trailPlan(table: TrailTable, lines: unknown[], page = trailPage(
   return pieces;
 }
 
+/** Tables whose rows point at another table, so they go in after it. */
+const CHILDREN = ["hie_consents", "duty_devices", "duty_codes"];
+
 /** Replaces the records with the backup's, in one transaction, and writes the restore into the trail. The trail is never emptied. */
 export function restorePlan(tables: Map<string, unknown[]>, detail: string): Statement[] {
-  // hie_consents points at sha_claims, so it goes in last. Older backups have no hie_consents, so cascade clears it with sha_claims.
+  // Older backups have no hie_consents, so cascade clears it with sha_claims.
   const names = [...tables.keys()]
     .filter((n) => !(TRAIL_TABLES as readonly string[]).includes(n))
-    .sort((a, b) => Number(a === "hie_consents") - Number(b === "hie_consents"));
+    .sort((a, b) => Number(CHILDREN.includes(a)) - Number(CHILDREN.includes(b)));
   return [
     bulkLoad(),
     q(`select pg_advisory_xact_lock(hashtext('kh_audit'))`),

@@ -36,8 +36,9 @@ export const PORTAL_HOME = "/dashboard";
 /**
  * Pages anyone can open, which show no portal data. The portal's store skips its first load on these:
  * a signed in member of staff would download the whole hospital's records for nothing, and a visitor would get a 401 in the console.
+ * "/watch" is the staff entrance screen and "/in" is the page a phone opens from it.
  */
-export const PUBLIC_PAGES: readonly string[] = ["/"];
+export const PUBLIC_PAGES: readonly string[] = ["/", "/watch", "/in"];
 
 export function isPublicPage(pathname: string): boolean {
   return PUBLIC_PAGES.includes(pathname);

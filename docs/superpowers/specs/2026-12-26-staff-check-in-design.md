@@ -1,6 +1,6 @@
 # Staff check in: design
 
-Status: the flow was approved in conversation and is built on `feat/staff-check-in`. How it behaves in detail is in the README under Staff check in.
+Status: built on `feat/staff-check-in`, then made simpler on `feat/simpler-check-in` after the first use: the setup code and the PIN are gone, a scan checks in by itself, and HR confirms new phones and screen entries. The README under Staff check in is the current description. The rest of this file is the first design.
 
 ## Intent
 

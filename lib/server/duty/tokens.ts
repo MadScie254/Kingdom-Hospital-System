@@ -2,7 +2,7 @@
  * The signed strings check in relies on. All are made with AUTH_SECRET, each kind under its own label,
  * so one kind can never be passed off as another or as a sign-in cookie.
  */
-import { QR_SECONDS } from "../../duty/rules";
+import { QR_SECONDS, SCAN_SECONDS } from "../../duty/rules";
 
 const enc = new TextEncoder();
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -57,21 +57,22 @@ export async function qrToken(screenId: number, ip: string, now = Date.now()): P
   const body = `${screenId}.${windowAt(now).toString(36)}.${await netHash(ip)}`;
   return `${body}.${(await mac("qr", body)).slice(0, 16)}`;
 }
-/** Accepts the current half minute and the one before it. */
+/** A code works from the moment it shows until `SCAN_SECONDS` after it has left the screen. */
 export async function readQr(token: unknown, now = Date.now()): Promise<{ screenId: number; net: string } | null> {
   if (typeof token !== "string" || token.length > 80) return null;
   const [screen, window, net, sig, extra] = token.split(".");
   if (!screen || !window || !net || !sig || extra !== undefined) return null;
   if (!same(sig, (await mac("qr", `${screen}.${window}.${net}`)).slice(0, 16))) return null;
   const age = windowAt(now) - parseInt(window, 36);
-  return age === 0 || age === 1 ? { screenId: Number(screen), net } : null;
+  return age >= 0 && age <= SCAN_SECONDS / QR_SECONDS ? { screenId: Number(screen), net } : null;
 }
 
 /**
- * Handed out when a code is scanned, or a PIN is accepted on the screen. It proves presence for a few
- * minutes. `p` is set only on the entrance screen, where the PIN said who it is.
+ * Handed out when a code is scanned, or a staff number is typed on the screen. It lasts a few minutes.
+ * For a phone, `at` is when it scanned and `ok` how it was shown to be at the hospital: without `ok` it
+ * still has to say where it is. `p` is set only on the entrance screen, where the number said who it is.
  */
-export type Pass = { s: number; n: string; exp: number; p?: number };
+export type Pass = { s: number; n: string; exp: number; p?: number; at?: number; ok?: "wifi" | "place" | "any" };
 export const sealPass = (pass: Omit<Pass, "exp">, seconds: number, now = Date.now()) => seal("pass", { ...pass, exp: now + seconds * 1000 });
 export const readPass = (token: unknown, now = Date.now()) => unseal<Pass>("pass", token, now);
 
@@ -80,11 +81,9 @@ export const newToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)))
 export async function tokenHash(token: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(token))), (b) => b.toString(16).padStart(2, "0")).join("");
 }
-/** Six digits. */
-export const newSetupCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-
 export const PHONE_COOKIE = "kh_phone";
 export const SCREEN_COOKIE = "kh_screen";
+export const PASS_COOKIE = "kh_pass";
 export const cookieOf = (req: Request, name: string) =>
   (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(name + "="))?.slice(name.length + 1) || "";
 export const setCookie = (name: string, value: string, maxAge: number) => `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;

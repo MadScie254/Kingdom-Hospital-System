@@ -19,7 +19,7 @@ export const GET = handle(async (req) => {
   const url = new URL(req.url);
   let code = null;
   if (url.searchParams.get("have") !== String(window)) {
-    const link = `${url.origin}/in?k=${await qrToken(screen.id, clientIp(req), now)}`;
+    const link = `${url.origin}/in/go?k=${await qrToken(screen.id, clientIp(req), now)}`;
     code = { link, ...qrPath(link) };
   }
   return ok({ code, window, expiresIn: period - (now % period), rev: await readRev() });

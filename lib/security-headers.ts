@@ -36,13 +36,16 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "strict-origin-when-cross-origin",
-  // The app uses none of these browser features.
+  // The app uses none of these browser features. The one exception is the check in page, below.
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()",
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "content-security-policy": ENFORCED_CSP,
   "content-security-policy-report-only": REPORT_ONLY_CSP,
 };
+
+/** For /in, where a phone off the hospital Wi Fi is asked where it is. See next.config.ts. */
+export const CHECK_IN_PERMISSIONS = SECURITY_HEADERS["permissions-policy"].replace("geolocation=()", "geolocation=(self)");
 
 /** Copies the response and adds every security header it does not already carry. Bodies stream through untouched. */
 export function withSecurityHeaders(res: Response): Response {

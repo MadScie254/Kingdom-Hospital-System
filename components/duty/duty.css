@@ -179,6 +179,15 @@
 .kp-eye { display: block; width: 120px; height: auto; margin: 4px auto 14px; animation: kp-blink .65s var(--ease) .15s 1; }
 @keyframes kp-blink { 0%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.08); } }
 
+.kp-note { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: #66779a; }
+.kp-note:empty { display: none; }
+.kp-status ~ .kp-field { margin-top: 16px; }
+.kp-plain { margin-top: 14px; padding: 8px; border: 0; background: none; color: #2a679d; font: inherit; font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.kp-plain:disabled { opacity: .55; }
+.kp-admin { margin-top: 18px; padding-top: 14px; border-top: 1.5px solid #cfdef3; font-size: 13px; color: #66779a; }
+.kp-admin p { margin: 0; }
+.kp-admin .kp-plain { margin: 6px 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .kw *, .kp * { transition: none !important; animation: none !important; }
 }

@@ -1,20 +1,21 @@
 "use client";
-/** Human resources: who may check in, their setup codes and phones, and the entrance screens. */
+/** Human resources: who may check in, what waits to be confirmed, the hospital's location and the entrance screens. */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { MonitorPlay, Plus } from "lucide-react";
 import { Badge, DataTable, Dialog, Drawer, Empty, Field, FormGrid, PageHeader, toast } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
-import { AREAS, SHIFTS, SHIFT_IDS, areaName, firstName, type ShiftId } from "@/lib/duty/rules";
+import { AREAS, PLACE_METRES, SHIFTS, SHIFT_IDS, areaName, type ShiftId } from "@/lib/duty/rules";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { loadAll } from "@/lib/store";
 import { messageOf } from "./result";
 
-type Person = { id: number; staffNo: string; name: string; role: string; area: string; shift: ShiftId; active: boolean; hasPin: boolean; linkedAt: string | null; phone: string | null; codeWaiting: boolean };
+type Person = { id: number; staffNo: string; name: string; role: string; area: string; shift: ShiftId; active: boolean; linkedAt: string | null; phone: string | null; phoneStatus: "new" | "ok" | null };
 type Screen = { id: number; name: string; seenAt: string | null };
 type Candidate = { source: "staff" | "nurses" | "doctors"; sourceId: number; name: string; role: string };
-type Overview = { people: Person[]; screens: Screen[]; candidates: Candidate[]; wifi: boolean };
-type Code = { name: string; staffNo: string; code: string };
+type PendingPhone = { id: number; status: "new" | "waiting"; staffNo: string; name: string; label: string | null; linkedAt: string; records: number; current: string | null };
+type PendingShift = { id: number; staffNo: string; name: string; date: string; checkIn: string; checkOut: string; note: string | null; early: boolean; inWaits: boolean; outWaits: boolean };
+type Overview = { people: Person[]; screens: Screen[]; candidates: Candidate[]; wifi: boolean; place: { lat: number; lng: number } | null; pending: { phones: PendingPhone[]; shifts: PendingShift[] } };
 type Ask = { title: string; body: string; verb: string; run: () => void };
 
 const hours = (id: ShiftId) => `${SHIFTS[id].name}, ${String(SHIFTS[id].from).padStart(2, "0")}:00 to ${String(SHIFTS[id].to).padStart(2, "0")}:00`;
@@ -22,9 +23,8 @@ const nextNumber = (people: Person[]) => String(Math.min(9999, people.reduce((n,
 
 function state(p: Person): { tone: string; text: string } {
   if (!p.active) return { tone: "mute", text: "Switched off" };
-  if (p.codeWaiting) return { tone: "warn", text: "Code waiting" };
-  if (p.phone) return { tone: "ok", text: "Ready" };
-  return p.hasPin ? { tone: "info", text: "Screen only" } : { tone: "warn", text: "Needs a code" };
+  if (p.phoneStatus === "new") return { tone: "warn", text: "Phone to confirm" };
+  return p.phone ? { tone: "ok", text: "Ready" } : { tone: "info", text: "No phone yet" };
 }
 
 export function CheckInAdmin() {
@@ -32,7 +32,6 @@ export function CheckInAdmin() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
-  const [code, setCode] = useState<Code | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
 
   const load = useCallback(
@@ -42,7 +41,12 @@ export function CheckInAdmin() {
     ),
     [],
   );
-  useEffect(() => { load(); }, [load]);
+  // new phones and entries turn up while this page is open
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [load]);
 
   async function run(body: Record<string, unknown>, said?: string): Promise<Record<string, any> | null> {
     try {
@@ -52,19 +56,16 @@ export function CheckInAdmin() {
       return r;
     } catch (e) {
       toast(messageOf(e));
+      await load();
       return null;
     }
-  }
-  async function newCode(person: { id: number; name: string; staffNo: string }) {
-    const r = await run({ op: "code", id: person.id });
-    if (r) { setOpenId(null); setCode({ name: person.name, staffNo: person.staffNo, code: r.code }); }
   }
 
   const open = data?.people.find((p) => p.id === openId) ?? null;
 
   return (
     <>
-      <PageHeader title="Check in" crumbs={[{ label: "Human resources", href: "/hr" }, { label: "Check in" }]} description="Staff numbers, setup codes, linked phones and the entrance screen."
+      <PageHeader title="Check in" crumbs={[{ label: "Human resources", href: "/hr" }, { label: "Check in" }]} description="Entries to confirm, staff numbers, linked phones and the entrance screen."
         actions={<>
           <Link href="/watch" className="btn btn-secondary"><MonitorPlay size={15} />Entrance screen</Link>
           <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!data}><Plus size={15} />Add person</button>
@@ -74,6 +75,8 @@ export function CheckInAdmin() {
 
       {data && (
         <>
+          <ToConfirm pending={data.pending} onAct={run} onAsk={setAsk} />
+
           <section className="card mb-4">
             <div className="card-head"><h2 className="card-title">Entrance screens</h2></div>
             <div className="card-pad">
@@ -93,12 +96,18 @@ export function CheckInAdmin() {
                 </ul>
               )}
               <label className="mt-4 flex items-start gap-3 border-t border-line-2 pt-4 text-[13px]">
-                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={data.wifi} onChange={(e) => run({ op: "wifi", on: e.target.checked }, e.target.checked ? "Scans now need the hospital Wi Fi" : "Scans are accepted from any connection")} />
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={data.wifi} onChange={(e) => run({ op: "wifi", on: e.target.checked }, e.target.checked ? "Scans now count only at the hospital" : "Scans are accepted from anywhere")} />
                 <span>
-                  <strong className="block font-semibold">Scans count only on the hospital Wi Fi</strong>
-                  <span className="text-muted">The phone must reach the internet the same way as the entrance screen. Turn this off if honest check ins are being refused.</span>
+                  <strong className="block font-semibold">Scans count only at the hospital</strong>
+                  <span className="text-muted">A phone on the hospital Wi Fi passes at once. A phone on mobile data shares its location and must be within {PLACE_METRES} metres. Turn this off if honest check ins are being refused.</span>
                 </span>
               </label>
+              <div className="mt-3 text-[13px]">
+                <strong className="font-semibold">Hospital location: {data.place ? "set" : "not set"}.</strong>{" "}
+                <span className="text-muted">
+                  {data.place ? "To move it" : "Until it is set, phones must use the hospital Wi Fi. To set it"}, stand at the entrance with your phone, sign in to the portal there, open {window.location.host}/in and press Set this spot as the hospital.
+                </span>
+              </div>
             </div>
           </section>
 
@@ -108,7 +117,7 @@ export function CheckInAdmin() {
               searchPlaceholder="Search name or number"
               exportName="check-in-people"
               onRowClick={(p) => setOpenId(p.id)}
-              empty={<Empty title="Nobody can check in yet" hint="Add a person, then give them their staff number and setup code." action={<button className="btn btn-primary" onClick={() => setAdding(true)}>Add person</button>} />}
+              empty={<Empty title="Nobody can check in yet" hint="Add a person, then tell them their staff number." action={<button className="btn btn-primary" onClick={() => setAdding(true)}>Add person</button>} />}
               cols={[
                 { key: "staffNo", header: "Number", width: 100 },
                 { key: "name", header: "Name", render: (p) => <div><div className="font-semibold">{p.name}</div><div className="text-xs text-muted">{p.role}</div></div>, value: (p) => p.name },
@@ -116,7 +125,6 @@ export function CheckInAdmin() {
                 { key: "shift", header: "Shift", value: (p) => SHIFTS[p.shift].name },
                 { key: "phone", header: "Phone", value: (p) => (p.phone ? `${p.phone}, ${fmtDate(p.linkedAt)}` : "Not linked") },
                 { key: "state", header: "Status", value: (p) => state(p).text, render: (p) => <Badge tone={state(p).tone}>{state(p).text}</Badge> },
-                { key: "actions", header: "", align: "right", render: (p) => (p.active ? <button className="btn btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); newCode(p); }}>Setup code</button> : null) },
               ]}
             />
           </section>
@@ -126,33 +134,17 @@ export function CheckInAdmin() {
       {adding && data && (
         <AddPerson people={data.people} candidates={data.candidates} onClose={() => setAdding(false)}
           onAdd={async (body) => {
-            const r = await run({ op: "add", ...body }, "Person added");
-            if (r) { setAdding(false); newCode({ id: r.id, name: body.name, staffNo: body.staffNo }); }
+            if (await run({ op: "add", ...body }, `Person added. Their staff number is ${body.staffNo}.`)) setAdding(false);
           }} />
       )}
       {open && (
         <EditPerson key={open.id} person={open} onClose={() => setOpenId(null)}
           onSave={async (body) => { if (await run({ op: "update", id: open.id, ...body }, "Saved")) setOpenId(null); }}
-          onCode={() => newCode(open)}
           onUnlink={() => run({ op: "unlink", id: open.id }, "Phone unlinked")}
-          onClearPin={() => run({ op: "clearPin", id: open.id }, "PIN cleared. A new setup code lets them choose another.")}
           onActive={() => open.active
             ? setAsk({ title: `Switch off ${open.name}?`, body: "They cannot check in, and their phone is unlinked. Past records stay.", verb: "Switch off", run: () => run({ op: "active", id: open.id, active: false }, "Switched off") })
             : run({ op: "active", id: open.id, active: true }, "Switched on")} />
       )}
-
-      <Dialog open={!!code} onClose={() => setCode(null)} title={code ? `Setup code for ${code.name}` : ""}
-        footer={<>
-          <button className="btn btn-secondary" onClick={() => navigator.clipboard?.writeText(code!.code).then(() => toast("Code copied"))}>Copy code</button>
-          <button className="btn btn-primary" onClick={() => setCode(null)}>Done</button>
-        </>}>
-        {code && (
-          <>
-            <p className="my-4 text-center text-[40px] font-bold tracking-[0.2em] tabular-nums text-text">{code.code}</p>
-            <p>Give {firstName(code.name)} this code and the staff number <strong className="text-text">{code.staffNo}</strong>. It works once and expires in 48 hours. It is not shown again.</p>
-          </>
-        )}
-      </Dialog>
 
       <Dialog open={!!ask} onClose={() => setAsk(null)} title={ask?.title ?? ""}
         footer={<>
@@ -162,6 +154,66 @@ export function CheckInAdmin() {
         {ask?.body}
       </Dialog>
     </>
+  );
+}
+
+/** New phones, and entries made on the entrance screen with a staff number. */
+function ToConfirm({ pending, onAct, onAsk }: {
+  pending: Overview["pending"];
+  onAct: (body: Record<string, unknown>, said?: string) => void;
+  onAsk: (ask: Ask) => void;
+}) {
+  const { phones, shifts } = pending;
+  if (!phones.length && !shifts.length) return null;
+  const row = "flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0";
+  return (
+    <section className="card mb-4">
+      <div className="card-head">
+        <h2 className="card-title">To confirm</h2>
+        {shifts.length > 1 && <button className="btn btn-secondary btn-sm" onClick={() => onAct({ op: "confirmAll" }, "Entries confirmed")}>Confirm all entries</button>}
+      </div>
+      <ul className="card-pad divide-y divide-line-2">
+        {phones.map((p) => (
+          <li key={`phone ${p.id}`} className={row}>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">{p.name}, {p.staffNo}</div>
+              <div className="text-xs text-muted">
+                {p.status === "new"
+                  ? `New phone: ${p.label || "Phone"}, linked ${fmtDateTime(p.linkedAt)}.${p.records ? " Approving also confirms what it recorded." : ""}`
+                  : `Second phone: ${p.label || "Phone"}, scanned ${fmtDateTime(p.linkedAt)}. In use now: ${p.current || "none"}. Approving replaces it.`}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button className="btn btn-primary btn-sm" onClick={() => onAct({ op: "approvePhone", id: p.id }, "Phone approved")}>Approve phone</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => onAsk({
+                title: "Remove this phone?",
+                body: p.status === "new" ? `Remove it if ${p.name} did not link it. What it recorded is removed too.` : `The phone ${p.name} already uses stays linked.`,
+                verb: "Remove", run: () => onAct({ op: "removePhone", id: p.id }, "Phone removed"),
+              })}>Remove</button>
+            </div>
+          </li>
+        ))}
+        {shifts.map((x) => (
+          <li key={`shift ${x.id}`} className={row}>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">{x.name}, {x.staffNo}</div>
+              <div className="text-xs text-muted">
+                {fmtDate(x.date)}. In {x.checkIn}{x.inWaits ? ", to confirm" : ""}. {x.checkOut ? `Out ${x.checkOut}${x.outWaits ? ", to confirm" : ""}${x.early ? ", left early" : ""}.` : "Still on duty."}
+                {x.note ? ` Note: ${x.note}` : ""}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button className="btn btn-primary btn-sm" onClick={() => onAct({ op: "confirmShift", id: x.id }, "Entry confirmed")}>Confirm</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => onAsk({
+                title: x.inWaits ? "Remove this entry?" : "Remove this check out?",
+                body: x.inWaits ? `The shift recorded for ${x.name} is deleted. The audit log keeps a copy.` : `${x.name} shows as on duty again.`,
+                verb: "Remove", run: () => onAct({ op: "removeShift", id: x.id }, "Removed"),
+              })}>Remove</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -203,11 +255,11 @@ function AddPerson({ people, candidates, onClose, onAdd }: {
   }
 
   return (
-    <Drawer open onClose={onClose} title="Add person" subtitle="They get a staff number and a setup code for their phone."
+    <Drawer open onClose={onClose} title="Add person" subtitle="They get a staff number. They type it the first time they scan."
       footer={<>
         <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={!/^\d{4}$/.test(staffNo) || details.name.trim().length < 3}
-          onClick={() => onAdd({ ...details, staffNo, source: chosen?.source ?? null, sourceId: chosen?.sourceId ?? null })}>Add and get setup code</button>
+          onClick={() => onAdd({ ...details, staffNo, source: chosen?.source ?? null, sourceId: chosen?.sourceId ?? null })}>Add person</button>
       </>}>
       <FormGrid>
         <Field label="From the staff, nurse or doctor records" span={2}>
@@ -225,9 +277,9 @@ function AddPerson({ people, candidates, onClose, onAdd }: {
   );
 }
 
-function EditPerson({ person, onClose, onSave, onCode, onUnlink, onClearPin, onActive }: {
+function EditPerson({ person, onClose, onSave, onUnlink, onActive }: {
   person: Person; onClose: () => void; onSave: (d: Details) => void;
-  onCode: () => void; onUnlink: () => void; onClearPin: () => void; onActive: () => void;
+  onUnlink: () => void; onActive: () => void;
 }) {
   const [details, setDetails] = useState<Details>({ name: person.name, role: person.role, area: person.area, shift: person.shift });
   return (
@@ -238,14 +290,12 @@ function EditPerson({ person, onClose, onSave, onCode, onUnlink, onClearPin, onA
       </>}>
       <FormGrid><DetailFields value={details} onChange={setDetails} /></FormGrid>
       <div className="mt-6 border-t border-line-2 pt-4">
-        <h3 className="text-sm font-semibold">Phone and PIN</h3>
+        <h3 className="text-sm font-semibold">Phone</h3>
         <p className="mt-1 text-[13px] text-muted">
-          {person.phone ? `${person.phone} linked on ${fmtDate(person.linkedAt)}.` : "No phone linked."} {person.hasPin ? "PIN chosen." : "No PIN yet."}
+          {person.phone ? `${person.phone} linked on ${fmtDate(person.linkedAt)}.` : "No phone linked. It links the first time they scan."}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {person.active && <button className="btn btn-secondary btn-sm" onClick={onCode}>New setup code</button>}
           {person.phone && <button className="btn btn-secondary btn-sm" onClick={onUnlink}>Unlink phone</button>}
-          {person.hasPin && <button className="btn btn-secondary btn-sm" onClick={onClearPin}>Clear PIN</button>}
           <button className="btn btn-danger btn-sm" onClick={onActive}>{person.active ? "Switch off" : "Switch on"}</button>
         </div>
       </div>

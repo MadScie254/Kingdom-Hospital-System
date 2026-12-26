@@ -10,13 +10,16 @@ export const GET = handle(async (req) => {
   return ok(await overview(sql(), u));
 });
 
+/** Changes the entrance screen should hear about. */
+const REDRAW = new Set(["approvePhone", "removePhone", "removeShift", "removeScreen"]);
+
 export const POST = handle(async (req) => {
   const u = await requireUser(req, { write: true, admin: true });
   const b = await readBody<Record<string, unknown>>(req);
   const op = String(b.op);
   if (!Object.hasOwn(OPS, op)) throw new HttpError(400, "Unknown action.");
   const result = await OPS[op](sql(), u, b);
-  // a removed screen notices within seconds, instead of showing codes that no phone will accept
-  if (op === "removeScreen") await bumpRev();
+  // the entrance screen redraws within seconds, and a removed one stops showing codes that no phone will accept
+  if (REDRAW.has(op)) await bumpRev();
   return ok(result);
 });

@@ -177,7 +177,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
   },
   "hr/attendance": {
     collection: "attendance", title: "Attendance", singular: "attendance record", crumbs: [{ label: "Human resources", href: "/hr" }, { label: "Attendance" }], description: "Daily check in and check out for staff.", readOnly: true,
-    derive: (c) => c.db.attendance.map((a) => ({ ...a, name: c.db.staff.find((s) => s.id === a.staffId)?.name ?? "Unknown", role: c.db.staff.find((s) => s.id === a.staffId)?.role ?? "" })),
+    // Records made by staff check in carry their own name and role; older ones point at the staff list.
+    derive: (c) => c.db.attendance.map((a) => ({ ...a, name: a.name || (c.db.staff.find((s) => s.id === a.staffId)?.name ?? "Unknown"), role: a.role || (c.db.staff.find((s) => s.id === a.staffId)?.role ?? "") })),
     stats: (r) => [{ label: "Present", value: cnt(r, (x) => x.status === "Present"), icon: UserCheck, tone: "ok" }, { label: "Late", value: cnt(r, (x) => x.status === "Late"), icon: Clock, tone: "warn" }, { label: "On leave", value: cnt(r, (x) => x.status === "On leave"), icon: CalendarClock }],
     cols: () => [{ key: "name", header: "Staff", render: (r) => <Person name={r.name} sub={r.role} />, value: (r) => r.name }, { key: "date", header: "Date", render: (r) => fmtDate(r.date) }, { key: "checkIn", header: "Check in", render: (r) => r.checkIn || "Not recorded" }, { key: "checkOut", header: "Check out", render: (r) => r.checkOut || "Still on duty" }, { key: "status", header: "Status", render: (r) => <Status value={r.status} /> }],
   },

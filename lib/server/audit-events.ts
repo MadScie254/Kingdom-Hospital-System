@@ -1,12 +1,13 @@
 import { canRead, type Role } from "../access";
+import { clientIp } from "./client-ip";
 import { stamped, type Sql } from "./db";
 import { HttpError } from "./http";
 
 /** Lines for what is not a change to a record: signing in and out, opening a patient's file, downloading a file. */
 export type AuditEvent = { actor: string; action: string; collection?: string | null; recordId?: string | number | null; detail?: string | null };
 
-/** The caller's address as Cloudflare saw it. Other headers can be written by anyone, so they are not used. */
-export const ipOf = (req: Request) => (req.headers.get("cf-connecting-ip") || "").slice(0, 60);
+/** The caller's address as the host saw it. Headers anyone can write are not used. */
+export const ipOf = clientIp;
 /** An email as typed into a sign-in form, made safe to keep. */
 export const cleanWho = (v: string) => v.replace(/[\u0000-\u001f\u007f]/g, "").trim().toLowerCase().slice(0, 200) || "unknown";
 

@@ -1,4 +1,5 @@
 import { POSITIONS } from "@/lib/access";
+import { clientIp } from "@/lib/server/client-ip";
 import { actAs, sql } from "@/lib/server/db";
 import { emails } from "@/lib/server/emails";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
@@ -17,7 +18,7 @@ export const POST = handle(async (req) => {
   if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, "Enter your full name and a valid email address.");
   if (!position) throw new HttpError(400, "Choose your position.");
   if (!departments.length) throw new HttpError(400, "Choose at least one department.");
-  const ip = (req.headers.get("cf-connecting-ip") || "unknown").slice(0, 64);
+  const ip = clientIp(req) || "unknown";
   const s = sql();
   const [recent, pending, taken, valid] = await s.transaction([
     s.query(`select count(*)::int as n from app_users where signup_ip = $1 and requested_at > now() - interval '1 hour'`, [ip]),

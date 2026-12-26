@@ -83,9 +83,9 @@ test("the session answer is trusted only when it says signedIn is exactly true",
   }
 });
 
-test("only the homepage is a public page that must not load the portal's data", () => {
-  assert.equal(isPublicPage("/"), true);
-  for (const p of ["/login", "/signup", "/forgot", "/reset", "/dashboard", "/settings", "/api/data", "", "/index", "//"]) {
+test("only the homepage and the two staff check in screens are pages that must not load the portal's data", () => {
+  for (const p of ["/", "/watch", "/in"]) assert.equal(isPublicPage(p), true, p);
+  for (const p of ["/login", "/signup", "/forgot", "/reset", "/dashboard", "/settings", "/hr/duty", "/api/data", "", "/index", "//", "/inventory"]) {
     assert.equal(isPublicPage(p), false, p);
   }
 });

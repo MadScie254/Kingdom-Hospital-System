@@ -15,7 +15,7 @@ Connected workflows: an invoice creates its lab requests, discharge creates the 
 
 ## How it runs
 
-* **App:** Next.js on Cloudflare Workers through the OpenNext adapter.
+* **App:** Next.js on Cloudflare Workers through the OpenNext adapter, and on Vercel from the same code. Run staff check in from the Vercel address.
 * **Data:** Neon Postgres, database `kingdom_hospital`, role `kingdom_app`. Each record type is a table of JSON documents (`db/schema.sql`). Numbers that must never repeat (patient record numbers, invoice numbers, SHA claim numbers), one active admission per bed and patient, and non negative stock are enforced by the database.
 * **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie, five failed attempts lock an email for 15 minutes. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
 * **API:** `/api/data` loads everything for the signed in user, `/api/records/*` creates, updates and deletes, `/api/actions/*` runs workflows that need several changes at once (invoice, payment, admit, transfer, discharge, pharmacy sale), `/api/hie/*` talks to SHA. Invoices, payments and SHA claims can only change through those workflows. Every change is written to `audit_log` with the user's email, in the same transaction as the change, and `/api/audit` reads it back for the Audit trail screen.
@@ -68,6 +68,19 @@ At the end of a shift a cashier opens **Billing, Cash-up**, counts the cash in t
 * **What counts.** Payments recorded at the billing desk since cash-ups were introduced carry the cashier's name: Record payment, and the deposit taken when an invoice is made. Payments from before that have no cashier on them, belong to nobody and are never part of a cash-up. Pharmacy point of sale sales are not billing desk payments and are not included. There is no opening float, no payout from the drawer and no count by note and coin in this version.
 * **How it stays honest.** Closing is one database statement: it locks the cashier's open payments, adds them up, writes the cash-up, marks exactly those payments and writes the audit entry, so a payment cannot be counted twice or slip in between the total and the mark, and two closes at the same moment cannot take the same payment. If anything is refused, nothing is marked. A cash-up that fails after its number was drawn can leave a gap in the numbers. The Payments sheet of the Reports Excel download also shows who received each payment. The rules are in `lib/cashup.ts`, the workflows in `lib/server/actions.ts`, and `lib/access.ts` says who may close and who may approve.
 * **Before deploying.** This adds the `cashups` table and the `cashup_no_seq` sequence to `db/schema.sql`. Run `npm run db:apply` first, then deploy, or every screen that loads data stops working until the schema catches up.
+
+## Staff check in
+
+Staff check in and out with their own phone by scanning the code on a screen at the entrance. The phone says who you are. The code on the screen says you are there.
+
+* **The entrance screen** (`/watch`) is a 24 hour watch of who is on duty, ring by ring for each area, with a red ring for an area that is open and has nobody in. It shows a QR code that changes every 30 seconds. An administrator opens it on the device at the entrance and presses Use this screen at the entrance, which signs the administrator out of that device.
+* **Joining.** An administrator adds the person under **Human resources, Check in** (`/hr/duty`) with a four digit staff number (the next free one is filled in) and gets a six digit setup code that works once, for 48 hours. The person scans the entrance code, types their staff number and the setup code, and chooses a four digit PIN. That phone is now theirs.
+* **Each day.** Scan and tap Check in. At the end of the shift, scan again and tap Check out, with an optional note for the next person in the same area.
+* **Without a phone.** Staff number and PIN on the entrance screen, then hold the button. A new phone needs a new setup code, and replaces the old one.
+* **What stops cheating.** One phone belongs to one person. The entrance code expires within a minute. A scan counts only when the phone reaches the internet the same way as the entrance screen, which means the hospital Wi Fi. Human resources can switch that rule off if honest check ins are refused, which can happen with some mobile internet connections. Five wrong codes or PINs lock a staff number for 15 minutes.
+* **Records.** Shifts are rows in the attendance records, so they show under **Human resources, Attendance** and every change is in the audit trail. More than 10 minutes after the start of the shift is marked Late. A shift still open after 16 hours was never checked out of: it stops counting as on duty.
+* **Settings in code.** Shift hours, areas and the hours each area is open are in `lib/duty/rules.ts`. The area hours are assumptions, so correct them for the hospital.
+* **Hosting.** On Vercel the screen reacts to a phone within seconds, through a signal its servers share without asking the database, which is left to sleep between check ins. The Cloudflare copy has no shared signal, so its screen can take up to half an hour to show a check in made on a phone.
 
 ## Audit trail
 
@@ -163,13 +176,13 @@ What is not covered yet: consent by fingerprint (a facility that SHA marks as bi
 
 ## Security headers
 
-Every response from the Worker, pages, API answers and static files, carries HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, a referrer policy, a permissions policy that switches off the camera, microphone and location, and cross origin opener and resource policies. They are added in the Worker entry that `scripts/cf-build.mjs` writes, from `lib/security-headers.ts`, so they cannot be missed by a route.
+Every response from the Worker, pages, API answers and static files, carries HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, a referrer policy, a permissions policy that switches off the camera, microphone and location, and cross origin opener and resource policies. They are added in the Worker entry that `scripts/cf-build.mjs` writes, from `lib/security-headers.ts`, so they cannot be missed by a route. On Vercel the same headers come from `next.config.ts`.
 
 A Content Security Policy is sent in two parts. The enforced part only has directives that cannot break the app (no framing, no plugins, base and form targets limited to this site). The full policy (`default-src 'self'`, so nothing loads from or sends data to another site) is sent as `Content-Security-Policy-Report-Only`, and browsers post violations to `/api/csp-report`, which writes one short line each to the Worker log (at most 30 a minute, page path and blocked origin only). After a normal week of use with no lines, move the full policy to the enforcing header in `lib/security-headers.ts`.
 
 ## Backups
 
-A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every record table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The audit trail only grows, so each night adds just its new lines under `trail/`, and those do not expire. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.
+A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every record table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The audit trail only grows, so each night adds just its new lines under `trail/`, and those do not expire. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. The staff check in tables are included the same way. Redeploy the Cloudflare copy after applying the schema, or the nightly backup does not know about them. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.
 
 To see what a backup holds, or restore one:
 
@@ -239,7 +252,16 @@ npm run cf:deploy
 
 Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. The code reads columns that the schema adds, so deploying first would stop everyone signing in until the schema is applied. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. Set the secrets once with `npx wrangler secret put DATABASE_URL`, `npx wrangler secret put AUTH_SECRET` and `npx wrangler secret put CRON_SECRET`, and the three `DHA_` secrets described above when SHA credentials arrive.
 
-`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.87 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
+`scripts/cf-build.mjs` embeds the static files in the worker so no separate assets upload is needed. The worker is about 2.85 MiB compressed, inside the 3 MiB free plan limit (see Free plan limits to know).
+
+## Deploy to Vercel
+
+Vercel builds this repository on every push: a preview for a branch and production for `main`. Before the first use, add two environment variables under Project Settings, Environment Variables, for Production and Preview:
+
+* `DATABASE_URL`: the same Neon connection string the Cloudflare copy uses.
+* `AUTH_SECRET`: a new long random string, for example from `openssl rand -hex 32`. It signs sessions and check in codes. Passwords are checked inside the database, so it does not need to match Cloudflare.
+
+Run `npm run db:apply` first whenever `db/schema.sql` has changed. Nightly backups run only on the Cloudflare copy.
 
 ## Before real patients
 
@@ -253,7 +275,7 @@ Run `npm run db:apply` first whenever `db/schema.sql` has changed, then deploy. 
 
 Cloudflare Workers free: 100,000 requests a day and 10 ms of CPU per request. Neon free: compute sleeps after 5 minutes idle so the first request after a quiet period is slower, 100 compute hours a month per project, 1 GB storage per project.
 
-The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer, the cash-up screens and the audit trail it is 2944 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 128 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
+The Worker may be 3 MiB compressed on the free plan, and every file in `public/` is inside it (`scripts/cf-build.mjs` embeds them). With the homepage photos, the share image, the font, the Excel writer, the cash-up screens, the audit trail and staff check in it is 2916 KiB of 3072 (`npx wrangler deploy --dry-run` prints the number), so there is about 156 KiB left. Check the dry run before adding a feature or a photo, and keep each photo under 120 KB. Past the limit the choices are the paid Workers plan or trimming code.
 
 ## Brand
 

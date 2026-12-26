@@ -1,4 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { waitUntil } from "@vercel/functions";
 import type { Sql } from "./db";
 
 export type MailConfig = { url: string; token: string; alerts: string[] };
@@ -52,10 +53,10 @@ export async function alertAdmins(s: Sql, kind: string, tpl: { subject: string; 
   for (const to of (await alertRecipients(s)).slice(0, 5)) await sendMail(s, { to, kind, ...tpl });
 }
 
-/** Run slow work after the response is sent. Falls back to a plain promise outside Cloudflare. */
+/** Run slow work after the response is sent, on Cloudflare or Vercel. Locally the promise just finishes. */
 export function background(p: Promise<unknown>) {
   const safe = p.catch(() => {});
-  try { (getCloudflareContext() as any).ctx.waitUntil(safe); } catch { /* running locally, the promise just finishes */ }
+  try { (getCloudflareContext() as any).ctx.waitUntil(safe); } catch { waitUntil(safe); }
 }
 
 const ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";

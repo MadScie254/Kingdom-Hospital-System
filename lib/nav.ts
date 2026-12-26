@@ -52,7 +52,7 @@ export const NAV: NavGroup[] = [
   {
     heading: "Administration",
     items: [
-      { label: "Human resources", href: "/hr", icon: UserCog, children: [{ label: "Staff", href: "/hr" }, { label: "Nurses", href: "/hr/nurses" }, { label: "Attendance", href: "/hr/attendance" }] },
+      { label: "Human resources", href: "/hr", icon: UserCog, children: [{ label: "Staff", href: "/hr" }, { label: "Nurses", href: "/hr/nurses" }, { label: "Attendance", href: "/hr/attendance" }, { label: "Check in", href: "/hr/duty" }] },
       { label: "Staff accounts", href: "/staff", icon: UserCheck },
       { label: "Audit trail", href: "/audit", icon: ScrollText },
       { label: "Communications", href: "/communications", icon: Mail },

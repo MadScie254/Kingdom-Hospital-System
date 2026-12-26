@@ -26,6 +26,10 @@ const Person = ({ name, sub, tone }: { name: string; sub?: string; tone?: string
 );
 const PatientCell = (c: Ctx, id: number) => { const p = c.patient(id); return <Person name={p?.name ?? "Unknown patient"} sub={p ? `${p.mrn}` : ""} />; };
 const when = (v: string) => <div className="leading-tight"><div>{fmtDate(v)}</div>{v?.includes("T") && <div className="text-xs text-muted">{fmtTime(v)}</div>}</div>;
+/** What staff check in noted about a time: still to be confirmed by HR, or before the end of the shift. */
+const inMarks = (r: Row): string[] => (r.inToConfirm ? ["To confirm"] : []);
+const outMarks = (r: Row): string[] => [...(r.early ? ["Left early"] : []), ...(r.outToConfirm ? ["To confirm"] : [])];
+const Marked = ({ text, marks }: { text: string; marks: string[] }) => <span className="inline-flex flex-wrap items-center gap-1.5">{text}{marks.map((m) => <Badge key={m} tone="warn">{m}</Badge>)}</span>;
 const stock = (q: number, reorder: number) => q <= 0 ? <Badge tone="bad">Stock out</Badge> : q <= reorder ? <Badge tone="warn">{q} low</Badge> : <span className="tabular-nums">{q}</span>;
 const expiry = (v: string) => { if (!v) return <span className="text-muted">Not applicable</span>; const tone = v < ANCHOR ? "bad" : v < addDays(ANCHOR, 60) ? "warn" : "mute"; return tone === "mute" ? <span>{fmtDate(v)}</span> : <Badge tone={tone}>{v < ANCHOR ? "Expired" : "Expiring"} {fmtDate(v)}</Badge>; };
 const cnt = (rows: Row[], f: (r: Row) => boolean) => rows.filter(f).length;
@@ -180,7 +184,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
     // Records made by staff check in carry their own name and role; older ones point at the staff list.
     derive: (c) => c.db.attendance.map((a) => ({ ...a, name: a.name || (c.db.staff.find((s) => s.id === a.staffId)?.name ?? "Unknown"), role: a.role || (c.db.staff.find((s) => s.id === a.staffId)?.role ?? "") })),
     stats: (r) => [{ label: "Present", value: cnt(r, (x) => x.status === "Present"), icon: UserCheck, tone: "ok" }, { label: "Late", value: cnt(r, (x) => x.status === "Late"), icon: Clock, tone: "warn" }, { label: "On leave", value: cnt(r, (x) => x.status === "On leave"), icon: CalendarClock }],
-    cols: () => [{ key: "name", header: "Staff", render: (r) => <Person name={r.name} sub={r.role} />, value: (r) => r.name }, { key: "date", header: "Date", render: (r) => fmtDate(r.date) }, { key: "checkIn", header: "Check in", render: (r) => r.checkIn || "Not recorded" }, { key: "checkOut", header: "Check out", render: (r) => r.checkOut || "Still on duty" }, { key: "status", header: "Status", render: (r) => <Status value={r.status} /> }],
+    cols: () => [{ key: "name", header: "Staff", render: (r) => <Person name={r.name} sub={r.role} />, value: (r) => r.name }, { key: "date", header: "Date", render: (r) => fmtDate(r.date) }, { key: "checkIn", header: "Check in", render: (r) => <Marked text={r.checkIn || "Not recorded"} marks={inMarks(r)} />, value: (r) => [r.checkIn, ...inMarks(r)].filter(Boolean).join(", ") }, { key: "checkOut", header: "Check out", render: (r) => <Marked text={r.checkOut || "Still on duty"} marks={outMarks(r)} />, value: (r) => [r.checkOut, ...outMarks(r)].filter(Boolean).join(", ") }, { key: "status", header: "Status", render: (r) => <Status value={r.status} /> }],
   },
   communications: {
     collection: "templates", title: "Communications", singular: "template", description: "Automatic email and SMS templates. Use placeholders such as {name} and {doctorname}.", addLabel: "Add template",

@@ -10,15 +10,13 @@ import { messageOf, resultOf, type Acted, type Done as Result } from "./result";
 import "./duty.css";
 
 type Code = { size: number; path: string; window: number; expiresIn: number };
-type Keypad = { m: "number" } | { m: "pin" | "code"; staffNo: string; first: string } | { m: "newpin"; staffNo: string; first: string; code: string };
 type Mode =
   | { m: "idle" }
-  | Keypad
+  | { m: "number" }
   | { m: "person"; person: PublicPerson; status: Status; pass: string }
   | ({ m: "done" } & Result);
 type Setup = "checking" | "ready" | "needed";
 
-const isKeypad = (m: Mode): m is Keypad => m.m === "number" || m.m === "pin" || m.m === "code" || m.m === "newpin";
 const toSegment = (r: ShiftRow): Segment => ({ id: r.id, personId: r.personId, name: r.name, area: r.area, shift: r.shift, in: Date.parse(r.inAt), out: r.outAt ? Date.parse(r.outAt) : null });
 
 export function Watch() {
@@ -135,38 +133,27 @@ export function Watch() {
     return () => window.clearTimeout(t);
   }, [mode, typed, problem, touched, reset]);
 
-  const length = mode.m === "code" ? 6 : 4;
-
-  async function submit(value: string) {
-    if (!isKeypad(mode) || busy) return;
-    if (mode.m === "code") { setMode({ m: "newpin", staffNo: mode.staffNo, first: mode.first, code: value }); setTyped(""); return; }
+  async function submit(staffNo: string) {
     setBusy(true);
     try {
-      const body = mode.m === "number" ? { staffNo: value } : mode.m === "newpin" ? { staffNo: mode.staffNo, code: mode.code, pin: value } : { staffNo: mode.staffNo, pin: value };
-      const r = await api<{ step: "pin" | "code" | "ready"; first: string; person: PublicPerson; status: Status; pass: string }>("/api/duty/keypad", { method: "POST", body });
-      if (r.step === "ready") {
-        setMode({ m: "person", person: r.person, status: r.status, pass: r.pass });
-        dial.current?.spotlight(r.person.area);
-      } else {
-        setMode({ m: r.step, staffNo: value, first: r.first });
-      }
+      const r = await api<{ person: PublicPerson; status: Status; pass: string }>("/api/duty/keypad", { method: "POST", body: { staffNo } });
+      setMode({ m: "person", person: r.person, status: r.status, pass: r.pass });
+      dial.current?.spotlight(r.person.area);
     } catch (e) {
       setProblem(messageOf(e));
-      // a wrong setup code sends them back to type the code again
-      if (mode.m === "newpin") setMode({ m: "code", staffNo: mode.staffNo, first: mode.first });
     }
     setTyped("");
     setBusy(false);
   }
 
   function press(key: string) {
-    if (!isKeypad(mode) || busy) return;
+    if (mode.m !== "number" || busy) return;
     setProblem("");
     if (key === "Clear") return setTyped("");
     if (key === "Delete") return setTyped((t) => t.slice(0, -1));
-    const next = (typed + key).slice(0, length);
+    const next = (typed + key).slice(0, 4);
     setTyped(next);
-    if (next.length === length) submit(next);
+    if (next.length === 4) submit(next);
   }
 
   const keys = useRef(press);
@@ -232,18 +219,16 @@ export function Watch() {
                 )}
               </div>
               <div className="kw-timer">{code && <i key={code.window} style={{ animationDuration: `${code.expiresIn}ms` }} />}</div>
-              <p className="kw-small">The code changes every 30 seconds.</p>
+              <p className="kw-small">Once you have scanned it, you have five minutes.</p>
               <button type="button" className="kw-secondary" onClick={() => { setBanner(""); setMode({ m: "number" }); }}>No phone? Use your staff number</button>
             </div>
-          ) : isKeypad(mode) ? (
+          ) : mode.m === "number" ? (
             <div className="kw-pad">
-              <h1>{mode.m === "number" ? "Staff number" : `Hello, ${mode.first}`}</h1>
-              <p className="kw-lead">
-                {mode.m === "number" ? "Enter your four digit staff number." : mode.m === "pin" ? "Enter your PIN." : mode.m === "code" ? "Enter the six digit setup code from HR." : "Now choose a four digit PIN."}
-              </p>
-              <div className="kw-digits" aria-label={`${typed.length} of ${length} digits entered`}>
-                {Array.from({ length }, (_, i) => (
-                  <span key={i} className={i === typed.length ? "on" : ""}>{typed[i] ? (mode.m === "pin" || mode.m === "newpin" ? "•" : typed[i]) : ""}</span>
+              <h1>Staff number</h1>
+              <p className="kw-lead">Enter your four digit staff number. HR will confirm the entry.</p>
+              <div className="kw-digits" aria-label={`${typed.length} of 4 digits entered`}>
+                {Array.from({ length: 4 }, (_, i) => (
+                  <span key={i} className={i === typed.length ? "on" : ""}>{typed[i] ?? ""}</span>
                 ))}
               </div>
               <p className="kw-problem" role="alert">{problem}</p>

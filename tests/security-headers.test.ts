@@ -66,3 +66,12 @@ test("the permissions policy names only features Chrome knows, so it does not lo
   for (const name of names) assert.ok(known.has(name), `${name} is not a feature Chrome recognises`);
   assert.ok(names.includes("camera") && names.includes("microphone") && names.includes("geolocation"), "the three the README promises stay off");
 });
+
+test("only the check in page may ask a phone where it is", async () => {
+  const { default: config } = await import("../next.config");
+  const list = await config.headers!();
+  const policy = (path: string) => list.filter((r) => r.source === "/:path*" || r.source === path).flatMap((r) => r.headers).filter((h) => h.key === "permissions-policy").at(-1)!.value;
+  assert.match(policy("/in"), /geolocation=\(self\)/);
+  assert.match(policy("/in"), /camera=\(\), microphone=\(\)/);
+  for (const path of ["/", "/watch", "/hr/duty", "/dashboard"]) assert.match(policy(path), /geolocation=\(\)/, path);
+});

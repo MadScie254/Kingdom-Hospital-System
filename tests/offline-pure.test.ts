@@ -10,12 +10,14 @@ import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
 import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
 import { guardWrite, refusal, writeBlocked } from "../lib/offline/guard";
-import { FOLLOW_NOTE, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { bannerText, FOLLOW_NOTE, nairobiTime, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
 import { decide, OFFLINE_AFTER_MS, probeDb, probeWeb, unreachable } from "../lib/offline/probe";
 import { redact } from "../lib/offline/redact";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
 import { checkDue, nextDelayMs } from "../lib/offline/schedule";
+import { canOpen } from "../lib/access";
 import { COLLECTIONS, TABLE } from "../lib/collections";
+import { visibleNav } from "../lib/nav";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
 import type { Db } from "../lib/offline/types";
@@ -319,4 +321,25 @@ test("a web app that never answers is down after the timeout, not after a minute
   } finally {
     await s.close();
   }
+});
+
+test("the banner says which system the staff are on, in plain words", () => {
+  const at = "2026-12-28T11:05:00.000Z"; // 14:05 in Nairobi
+  assert.equal(bannerText({ mode: "following", copiedAt: at, returned: null, toCheck: 0 }), FOLLOW_NOTE);
+  assert.equal(bannerText({ mode: "offline", copiedAt: at, returned: null, toCheck: 0 }), "Offline hospital system: working on the hospital PC, copy from 14:05, 28 Dec");
+  assert.equal(bannerText({ mode: "offline", copiedAt: null, returned: null, toCheck: 0 }), "Offline hospital system: working on the hospital PC");
+  assert.equal(bannerText({ mode: "returning", copiedAt: at, returned: null, toCheck: 0 }), "The internet is back. Sending the offline work to the web app. Please wait.");
+  const returned = { at, applied: 12, same: 1, toCheck: 2 };
+  const sameDay = new Date("2026-12-29T10:00:00Z");
+  assert.equal(bannerText({ mode: "following", copiedAt: at, returned, toCheck: 2 }, sameDay), `${FOLLOW_NOTE} Offline work was sent to the web app at 14:05, 28 Dec: 12 changes, 2 to check.`);
+  assert.equal(bannerText({ mode: "following", copiedAt: at, returned: { ...returned, applied: 1 }, toCheck: 0 }, sameDay), `${FOLLOW_NOTE} Offline work was sent to the web app at 14:05, 28 Dec: 1 change.`);
+  assert.equal(bannerText({ mode: "following", copiedAt: at, returned, toCheck: 2 }, new Date("2026-12-29T11:06:00Z")), FOLLOW_NOTE); // more than a day ago: not mentioned
+  assert.equal(nairobiTime("2026-01-05T21:30:00Z"), "00:30, 6 Jan");
+  assert.equal(nairobiTime("not a date"), "not a date");
+});
+
+test("only an administrator opens the offline page, and the menu shows it only on the PC", () => {
+  assert.equal(canOpen("admin", "/offline"), true);
+  for (const role of ["accounts", "doctor", "nurse", "reception", "pharmacy"] as const) assert.equal(canOpen(role, "/offline"), false, role);
+  assert.equal(visibleNav("admin").flatMap((g) => g.items).some((i) => i.href === "/offline"), false); // this test runs as the web build
 });

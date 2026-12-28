@@ -18,6 +18,10 @@ export const KEYS = {
   pushNext: "push_next",
   returnedAt: "returned_at",
   lastReturn: "last_return",
+  copyDir: "copy_dir",
+  fileAt: "file_at",
+  fileStatus: "file_status",
+  error: "engine_error",
 } as const;
 
 const RECORD_TABLES = [...new Set(Object.values(TABLE) as string[])];

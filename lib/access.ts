@@ -120,6 +120,7 @@ const SCREENS: [string, Role[]][] = [
   ["/staff", ["admin"]],
   ["/communications", ["admin"]],
   ["/audit", ["admin", "accounts"]],
+  ["/offline", ["admin"]],
 ];
 export const canOpen = (role: Role | undefined, pathname: string) => {
   if (!role) return false;

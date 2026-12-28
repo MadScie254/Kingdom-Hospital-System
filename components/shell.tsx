@@ -224,7 +224,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
           </div>
         </header>
-        <PcBanner />
+        <PcBanner admin={role === "admin"} />
         <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-4 sm:px-6 lg:px-5 lg:pb-8"><div key={pathname} className="page-in">{canOpen(role, pathname) ? children : <NoAccess role={role} />}</div></main>
       </div>
       <BottomNav role={role} onMore={() => setMobile(true)} />

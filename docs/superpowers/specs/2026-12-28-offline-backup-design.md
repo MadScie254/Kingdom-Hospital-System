@@ -58,7 +58,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 * The installer holds Node.js, the app built for Node, and PostgreSQL. It sets up two Windows services, the database and the app, which start with the PC without anyone signing in. It opens the app's port to the private network in the Windows firewall. Data lives in `C:\ProgramData\Kingdom Hospital`.
 * A setup page on the PC itself (`http://localhost:<port>/setup`) takes the cloud connection for the PC's own database role, then copies everything down.
 * The web app talks to Neon over HTTP, which a local PostgreSQL does not speak. With the backup switch on, the app uses a small adapter with the same two calls (query and transaction) over a normal PostgreSQL connection. With the switch off, the code path is the one the web app has today.
-* The PC's own state (how far it has followed, the reserved number blocks, a change log for the check-in tables) lives in tables that exist only on the PC.
+* The PC's own state (how far it has followed, the reserved number blocks, the list of offline changes to check, its own entrance screens) lives in tables that exist only on the PC. Check-ins (`attendance`) are in the audit trail like every other record, so no separate change log is kept; the check-in administration is refused while the PC is offline.
 * The app runs with a backup switch on (an environment variable). With the switch off, as in the web app, every code path stays as it is today.
 
 ### While the internet works: following the web app
@@ -81,7 +81,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 ### When the internet returns: sending the offline work
 
-* As soon as the cloud answers, the PC stops taking new work and sends what changed offline, read from its own audit change list (and, for the few check-in tables the audit trail does not cover, from a change log kept only on the PC).
+* As soon as the cloud answers, the PC stops taking new work and sends what changed offline, read from its own audit change list (check-in rows included).
   * New records are inserted with their offline ids and numbers.
   * Changed or deleted records are applied if the web app's copy did not change during the outage. This is a compare-and-set: the change is applied only where the cloud still holds the value the PC saw when the outage began, field by field, so edits to different fields of one record both survive. Several offline edits of one record are joined into one. If the web app's copy did change, the web app's version stays and the PC's version goes on a list, "Offline changes to check", on the PC's administration page.
   * Clashes such as the same bed taken twice go on the same list.
@@ -144,3 +144,16 @@ The total is about 1.7 to 2.8 million written tokens and 6.5 to 11.5 hours, over
 * An hourly file of the offline changes, saved to a second folder if one is set.
 * SHA is not on the PC. Its screens show a note that SHA will soon be available there, and point to the web app.
 * The PC is read-only while the internet works. Working on the PC then is left out.
+
+Calls made in stage 3 (working offline and sending the work back), also open to change:
+
+* Only an outage the PC started itself ends by itself, after two good looks 30 seconds apart at both the web app and its database. An outage started by hand ends when an administrator presses "Send offline work and go back online".
+* "Work offline now" asks for the administrator's own password, so a screen left open cannot start it.
+* While offline the PC refuses what cannot be sent back safely: staff accounts and passwords, e-mail and the check-in administration. SHA answers "will soon be available" in every mode.
+* The work goes back in batches of 100 records, each batch one transaction, marked as sent only after it committed; a cut connection carries on from the last batch, and the PC tries again after 5 minutes. The cloud login for the PC gets write rights for this (`docs/offline/pc-role.sql`, not applied to the real database yet).
+* Each record is compared field by field. The web app's version wins when both sides changed the same field, when the record was removed or changed in the web app, or when the web app refuses it (a bed taken by someone else). The PC's version goes on the list "Offline changes to check", with both versions, who made it and when. A deletion is made only when the record is unchanged in the web app.
+* Every change made in the cloud for the PC carries the person's name and "(offline on the hospital PC, <time>)".
+* If the PC takes more record changes while it is sending, it goes round again, up to three times; the closing copy of the web app is rolled back if it finds work the sending did not carry, so nothing is written over.
+* Reads of records made while the PC returns stay in the PC's own audit trail and are not in the copy of that trail sent to the web app.
+* The hourly file is named `offline-changes-YYYYMMDD-HHmm.json` in Nairobi time, the newest three stay in each folder, and `push-file` sends one from any computer that can reach the cloud database. The file holds patient records.
+* When a reserved block of numbers runs out the screen says so in plain words and the rest of the work goes on.

@@ -188,27 +188,58 @@ A Content Security Policy is sent in two parts. The enforced part only has direc
 
 A second build of the same app, for one always-on Windows PC in the hospital, so the hospital can keep working when the internet is down. The web app (the online hospital system) is not changed by it. The design is in `docs/superpowers/specs/2026-12-28-offline-backup-design.md`.
 
-What is built so far (stages 1 and 2):
+What is built so far (stages 1 to 3):
 
 - **Runs on a PC.** `npm run pc:build` makes the PC build (`NEXT_PUBLIC_KH_OFFLINE_PC=1`). It talks to the PC's own PostgreSQL through `DATABASE_URL` (node-postgres, not the Neon driver) and sets its cookies without `Secure`, because the PC serves plain http on the hospital's network. The web build never contains that code.
 - **SHA is left out.** On the PC the SHA screens and calls answer "SHA will soon be available on the offline hospital system" and point to the web app. Billing and everything else stay.
 - **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out and the log of who opened a record (which writes only the PC's own audit log), with a banner: "The internet is working. Use the online hospital system (the web app)."
-- **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number.
+- **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number. When a block runs out the screen says so in plain words and the rest of the work goes on.
+- **Works offline and sends the work back.** When the web app has not answered for 2 minutes the PC takes over by itself (or an administrator presses "Work offline now" and gives their password): everyone signs in with the same email and password and works on the PC as in the web app, except SHA. Every hour it saves a file of the work. When the web app is back (two good looks 30 seconds apart; an outage started by hand ends only when an administrator says so) the PC stops taking work, sends it and goes back to following.
 
-The commands read two addresses: `CLOUD_DATABASE_URL` (the web app's database; only read, apart from taking number blocks) and `LOCAL_DATABASE_URL` (the PC's own; refused unless it is on this computer). The two must be different databases. The log shows counts and positions only, never an address or a password.
+### The three modes
+
+| Mode | When | What the PC refuses |
+| --- | --- | --- |
+| following | the web app answers | every write except sign in and out and the log of who opened a record; the banner says to use the web app |
+| offline | the web app is gone, or an administrator started it | what cannot be sent back safely: staff accounts and passwords (creating or changing one, signing up, resetting), e-mail and the check-in administration. SHA answers "will soon be available" in every mode. Everything else works, with numbers from the reserved blocks |
+| returning | the PC is sending its offline work | every write; the banner says to wait, normally for about a minute |
+
+The PC keeps its own audit trail while offline. The ids of records made offline start at 1,000,000,000, so they can never meet one the web app makes.
+
+### Sending the work back
+
+The work is read from the PC's own change list and sent in batches of 100 records, each batch one transaction, and marked as sent only after it committed, so a cut connection carries on from the last batch. Each record is compared field by field with what the cloud holds now: a field nobody else changed goes in, and every cloud change is attributed to the person who made it, with "(offline on the hospital PC, <time>)". **The web app wins:** when a field was changed in both places, a record was removed in the web app, or the web app refused a record (a bed taken by someone else), the web app's version is kept and the PC's version goes to **Offline changes to check** on the administration page, with both versions and who made it. A deletion is made only when the record is unchanged in the web app. If the PC takes more record changes while it is sending, it goes round again (up to three times). Then it copies the web app down once more and returns to following. If the web app fails half way, the PC goes back to taking work, says so on the administration page and tries again after 5 minutes (an outage started by hand waits for the administrator to press the button again).
+
+### The administration page
+
+Administrators see **Offline system** in the menu on the PC (the web app has no such page): the mode and since when, the time of the last copy, how many patient, invoice and cash-up numbers are left, the last hourly file, a second folder for that file, **Work offline now**, **Send offline work and go back online**, and the list **Offline changes to check** (write a note and press "Mark as checked" when the change has been looked at or re-entered in the web app).
+
+### The hourly file, and sending a file by hand
+
+While offline the PC saves `offline-changes-YYYYMMDD-HHmm.json` (Nairobi time) every hour into `KH_OFFLINE_DIR` (default `./offline-changes`) and into the second folder set on the administration page, for example a USB stick, keeping the newest three in each. The file holds patient records: keep both folders where only the hospital's staff can read them. If the PC itself is lost, send the file from any computer that can reach the cloud database. Run it once per file; a second run changes no record again but adds its own lines to the audit trail:
+
+```bash
+CLOUD_DATABASE_URL=... npx tsx scripts/offline.ts push-file offline-changes-20261228-1405.json
+```
+
+It prints how many changes went in, how many were already there and how many are to check, and writes the last ones to `<file>.to-check.json`.
+
+`run` replaces `follow` and does everything it does; run only one of them. Besides the two addresses below it reads `KH_ONLINE_URL` (the web app's address, default the live site) and `KH_OFFLINE_DIR` (the folder for the hourly file). The commands read two addresses: `CLOUD_DATABASE_URL` (the web app's database; only read, apart from taking number blocks) and `LOCAL_DATABASE_URL` (the PC's own; refused unless it is on this computer). The two must be different databases. The log shows counts and positions only, never an address or a password.
 
 ```bash
 npx tsx scripts/offline.ts setup          # the schema and the PC's own tables
 npx tsx scripts/offline.ts copy           # copy everything from the cloud, then take number blocks
 npx tsx scripts/offline.ts follow         # keep copying what changed; Ctrl+C stops it (add --once for a single cycle)
+npx tsx scripts/offline.ts run            # the engine: follow, take over when the web app is gone, save the hourly file, send the work back (add --once for one look)
+npx tsx scripts/offline.ts push-file <file>   # send a saved file of offline work to the cloud (needs only CLOUD_DATABASE_URL)
 npx tsx scripts/offline.ts check          # catch up, then compare every table with the cloud's and fix what differs
 ```
 
 `follow` copies every 15 minutes from 06:00 to 22:00 Nairobi time and every 2 hours at night, tops up the number blocks when less than half is left, and runs the check once a night between 02:00 and 05:00. A copy asks for a full copy again when the PC's position is not in the cloud's change list, when the list has a gap, or when 5,000 or more changes are waiting.
 
-`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it; the database owner reads and runs it once.
+`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; it now also needs write rights, because to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it; the database owner reads and runs it once.
 
-Not built yet: the switch to offline mode and working on the PC, the hourly file of offline changes, sending offline work back when the internet returns, and the installer. The first install has to be tested on a real Windows PC.
+Not built yet (stage 4): the Windows installer that sets up PostgreSQL, the app and the engine as services, the setup page and the staff guide. Today the PC code runs only through the commands above on a prepared machine, and the first install has to be tested on a real Windows PC. The PC's login on the cloud (`docs/offline/pc-role.sql`) has not been applied to the real database: the database owner does that when the PC is installed.
 
 ## Backups
 

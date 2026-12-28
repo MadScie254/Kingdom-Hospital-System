@@ -4,6 +4,7 @@ import { POST as hie } from "../app/api/hie/[action]/route";
 import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
 import { touched } from "../lib/offline/follow";
 import { offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { NUMBERED, remaining } from "../lib/offline/reserve";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
 
@@ -65,4 +66,16 @@ test("the last line for a record decides what the PC does with it", () => {
   assert.deepEqual(t.fetch.get("lab_orders"), [9]);
   assert.equal(t.fetch.has("nope"), false);
   assert.equal(t.last, 8);
+});
+
+test("numbers still unused in a block", () => {
+  const b = { seq: "s", first: 101, last: 300 };
+  assert.equal(remaining(b, 100), 200); // nothing used: the sequence sits just before the block
+  assert.equal(remaining(b, 250), 50);
+  assert.equal(remaining(b, 5), 200);   // a sequence from before the block counts as nothing used
+  assert.equal(remaining(b, 300), 0);
+});
+
+test("the three numbered sequences and their block sizes", () => {
+  assert.deepEqual(NUMBERED.map((n) => [n.seq, n.table, n.size]), [["patient_mrn_seq", "patients", 200], ["invoice_no_seq", "invoices", 1000], ["cashup_no_seq", "cashups", 100]]);
 });

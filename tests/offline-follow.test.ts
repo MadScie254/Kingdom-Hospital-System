@@ -5,6 +5,7 @@ import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { followOnce } from "../lib/offline/follow";
 import { getState, setState } from "../lib/offline/state";
+import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
 import type { Db } from "../lib/offline/types";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
@@ -287,4 +288,57 @@ test("the check gives the same answer when the PC computer keeps another time zo
   } finally {
     await far.end();
   }
+});
+
+const nextOf = async (db: Db, seq: string) => Number((await db.query(`select nextval('${seq}') as n`))[0].n);
+
+test("a block starts at the cloud's next number and the cloud carries on after it", { skip }, async () => {
+  await fresh();
+  const b = await takeBlock(cloud, NUMBERED[0]);
+  assert.equal(b.first, 100300);
+  assert.equal(b.last, 100499);
+  assert.equal(await nextOf(cloud, "patient_mrn_seq"), 100500);
+});
+
+test("reserving sets the PC's sequence to the block, and gives out exactly the block", { skip }, async () => {
+  await fresh();
+  await copyAll(cloud, pc);
+  await reserveIfNeeded(cloud, pc);
+  assert.equal(await nextOf(pc, "invoice_no_seq"), 1271); // the first block of a fresh cloud
+  await pc.query(`select setval('invoice_no_seq', 2270)`); // the block's last number
+  await assert.rejects(async () => await pc.query(`select nextval('invoice_no_seq')`), /maximum value/);
+  assert.equal(await nextOf(cloud, "invoice_no_seq"), 2271);
+  assert.deepEqual(await pc.query(`select seq, first::int, last::int from offline_blocks order by seq`), [
+    { seq: "cashup_no_seq", first: 1, last: 100 },
+    { seq: "invoice_no_seq", first: 1271, last: 2270 },
+    { seq: "patient_mrn_seq", first: 100300, last: 100499 },
+  ]);
+});
+
+test("a block is replaced only when less than half of it is left", { skip }, async () => {
+  await fresh();
+  await copyAll(cloud, pc);
+  await reserveIfNeeded(cloud, pc);
+  assert.deepEqual(await reserveIfNeeded(cloud, pc), []); // everything unused: nothing taken
+  await pc.query(`select setval('invoice_no_seq', 1271 + 499)`); // exactly half used: 500 left
+  assert.deepEqual(await reserveIfNeeded(cloud, pc), []);
+  await pc.query(`select setval('invoice_no_seq', 1271 + 600)`); // more than half used
+  const taken = await reserveIfNeeded(cloud, pc);
+  assert.deepEqual(taken.map((b) => [b.seq, b.first, b.last]), [["invoice_no_seq", 2271, 3270]]);
+  assert.equal(await nextOf(pc, "invoice_no_seq"), 2271);
+});
+
+test("a block waits for an insert that is still open", { skip }, async () => {
+  await fresh();
+  const slow = cloud.transaction([cloud.query(`insert into patients (data) values ('{}'::jsonb)`), cloud.query(`select pg_sleep(1.5)`)]);
+  const sleeping = async () =>
+    (await cloud.query(`select count(*)::int as n from pg_stat_activity where datname = current_database() and state = 'active' and query like '%pg_sleep(1.5)%' and pid <> pg_backend_pid()`))[0].n > 0;
+  for (let i = 0; i < 50 && !(await sleeping()); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await sleeping(), true);
+  let done = false;
+  const taking = takeBlock(cloud, NUMBERED[0]).then((b) => ((done = true), b));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(done, false);
+  await slow;
+  assert.equal((await taking).first, 100300);
 });

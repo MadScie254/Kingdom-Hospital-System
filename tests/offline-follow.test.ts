@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
+import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { followOnce } from "../lib/offline/follow";
 import { getState, setState } from "../lib/offline/state";
@@ -228,4 +229,62 @@ test("check-in people, phones and codes are copied whole, and a person's removal
   await followOnce(cloud, pc);
   await same(`select id from duty_people order by id`);
   assert.equal((await pc.query(`select count(*)::int as n from duty_codes`))[0].n, 0);
+});
+
+const addUser = () => cloud.query(`insert into app_users (email, name, role, password_hash) values ('a@b.c', 'A', 'admin', crypt('pw', gen_salt('bf', 4)))`);
+
+test("after a full copy the check finds nothing", { skip }, async () => {
+  await fresh();
+  await addPatient("A", { scan: "x".repeat(30000) });
+  await addOld();
+  await addUser();
+  await cloud.query(`insert into duty_people (staff_no, name, area) values ('S1', 'Wanjiru', 'Ward 1')`);
+  await copyAll(cloud, pc);
+  assert.deepEqual(await checkTables(cloud, pc), []);
+});
+
+test("a change the change list never saw is found and repaired", { skip }, async () => {
+  await fresh();
+  await addPatient("A");
+  await addPatient("B");
+  await copyAll(cloud, pc);
+  await cloud.transaction([cloud.query(`select set_config('app.bulk_load', 'on', true)`), cloud.query(`update patients set data = data || '{"name":"Changed"}'::jsonb`)]);
+  assert.deepEqual(await checkTables(cloud, pc), ["patients"]);
+  await same(`select id, data from patients order by id`);
+  assert.deepEqual(await checkTables(cloud, pc), []);
+});
+
+test("a row only the PC has is removed", { skip }, async () => {
+  await fresh();
+  await addPatient("A");
+  await copyAll(cloud, pc);
+  await pc.query(`insert into patients (id, data) values (999, '{}'::jsonb)`);
+  assert.deepEqual(await checkTables(cloud, pc), ["patients"]);
+  await same(`select id from patients order by id`);
+});
+
+test("a sign-in time and a session number alone are not a difference", { skip }, async () => {
+  await fresh();
+  await addUser();
+  await copyAll(cloud, pc);
+  await cloud.query(`update app_users set last_login_at = now(), session_version = session_version + 1`);
+  assert.deepEqual(await checkTables(cloud, pc), []);
+  await cloud.query(`update app_users set role = 'doctor'`);
+  assert.deepEqual(await checkTables(cloud, pc), ["app_users"]);
+  await same(`select id, role from app_users order by id`);
+});
+
+test("the check gives the same answer when the PC computer keeps another time zone", { skip }, async () => {
+  await fresh();
+  await addOld();
+  await addUser();
+  await copyAll(cloud, pc);
+  // another URL means another pool; the connection starts in the Nairobi time zone
+  const far = pgConnect(`${PC}&options=${encodeURIComponent("-c TimeZone=Africa/Nairobi")}`);
+  try {
+    assert.equal((await far.query(`show timezone`))[0].TimeZone, "Africa/Nairobi");
+    assert.deepEqual(await checkTables(cloud, far), []);
+  } finally {
+    await far.end();
+  }
 });

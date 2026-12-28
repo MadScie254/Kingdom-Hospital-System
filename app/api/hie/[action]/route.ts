@@ -1,12 +1,14 @@
 import { guardRead, sql, stamped } from "@/lib/server/db";
 import { HIE_ACTIONS, PLAIN_ACTIONS } from "@/lib/server/hie/actions";
 import { buildCtx, toHttpError } from "@/lib/server/hie/context";
+import { offlinePc, SHA_NOTE } from "@/lib/offline/mode";
 import { handle, HttpError, ok, readBody, requireUser } from "@/lib/server/http";
 
 type Ctx = { params: Promise<{ action: string }> };
 
 /** Every call to SHA goes through here, so the browser never sees a credential, a consent token or an OTP that is not its own input. */
 export const POST = handle<Ctx>(async (req, { params }) => {
+  if (offlinePc()) throw new HttpError(503, SHA_NOTE);
   const name = (await params).action;
   // Own keys only, so a name such as constructor or __proto__ is an unknown action and not an inherited property.
   const plain = Object.hasOwn(PLAIN_ACTIONS, name) ? PLAIN_ACTIONS[name] : undefined;

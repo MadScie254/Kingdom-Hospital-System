@@ -1,4 +1,6 @@
 "use client";
+import { ShaNote } from "@/components/sha-note";
+import { offlinePc } from "@/lib/offline/mode";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Banknote, FileClock, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -97,7 +99,7 @@ function OpenEmergencies() {
   );
 }
 
-export default function Sha() {
+function ShaScreen() {
   const d = useDB();
   const [tab, setTab] = useState("claims");
   const [patientId, setPatientId] = useState<number | undefined>();
@@ -120,4 +122,8 @@ export default function Sha() {
       </div>
     </div>
   );
+}
+
+export default function Sha() {
+  return offlinePc() ? <ShaNote /> : <ShaScreen />;
 }

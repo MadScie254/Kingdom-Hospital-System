@@ -1,5 +1,6 @@
 import { claimStatus, isProviderOnlyState } from "@/lib/hie/rules";
 import { actAs, sql } from "@/lib/server/db";
+import { offlinePc, SHA_NOTE } from "@/lib/offline/mode";
 import { hieEnv } from "@/lib/server/hie/context";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
 
@@ -20,6 +21,7 @@ const txt = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, 
  * A repeated delivery is ignored: the pair of entity id and new state is stored once.
  */
 export const POST = handle<Ctx>(async (req, { params }) => {
+  if (offlinePc()) throw new HttpError(503, SHA_NOTE);
   const expected = hieEnv().callbackSecret;
   const given = (await params).secret;
   if (!expected || !same(given, expected)) throw new HttpError(404, "Not found.");

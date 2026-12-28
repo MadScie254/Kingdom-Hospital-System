@@ -63,8 +63,8 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 ### While the internet works: following the web app
 
-* Every 15 minutes from 06:00 to 22:00, and every 2 hours at night, the PC reads what changed in the cloud since its last copy. Record tables and staff accounts are taken from the audit change list (`audit_changes`, which already records every change to them). Small tables with no change records, such as `duty_people` and `app_config`, are copied whole. The PC writes these with `app.bulk_load = on`, so its own audit trail does not count them as its own changes.
-* Reserved numbers: while online, the PC moves each cloud sequence on by a block and keeps that block for offline use. For example, 200 MRNs, 1,000 invoice numbers and 5,000 ids per table. A block is taken under a short table lock, so no web app record can land inside it. A new block is taken when less than half of the old one is left. The web app sees a jump in its numbering when a block is taken. That is its only visible effect.
+* Every 15 minutes from 06:00 to 22:00, and every 2 hours at night, the PC reads what changed in the cloud since its last copy. The audit change list (`audit_changes`) says which records changed. It keeps only the changed fields, trims very large values and never holds password hashes, so the PC takes only the record numbers from it and then reads each of those records whole from the cloud. Small tables with no change records, such as `duty_people` and `app_config`, are copied whole. The PC writes these with `app.bulk_load = on`, so its own audit trail does not count them as its own changes.
+* Reserved numbers: the three numbers people see (patient number, invoice number, cash-up number) are taken from the cloud in blocks while online and kept for offline use: 200 patient numbers, 1,000 invoice numbers and 100 cash-up numbers. A block is taken under a short table lock, so no web app record can land inside it. A new block is taken when less than half of the old one is left. The web app sees a jump in that numbering when a block is taken. Plain record ids need no block: when the PC takes over, its ids start at 1,000,000,000, or above the highest id it holds, a range no cloud sequence reaches.
 * Once a night the PC compares a row count and a checksum for each table with the cloud, and copies again any table that differs. This catches what the change list cannot, such as a restore or a bulk load.
 * While the cloud can be reached, the PC is read-only. Every page says "The internet is working. Use the online hospital system (the web app)." with a link.
 
@@ -83,7 +83,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 * As soon as the cloud answers, the PC stops taking new work and sends what changed offline, read from its own audit change list (and, for the few check-in tables the audit trail does not cover, from a change log kept only on the PC).
   * New records are inserted with their offline ids and numbers.
-  * Changed or deleted records are applied if the web app's copy did not change during the outage. This is a compare-and-set: the change is applied only where the cloud row still equals the copy the PC held when the outage began. Several offline edits of one record are joined into one. If the web app's copy did change, the web app's version stays and the PC's version goes on a list, "Offline changes to check", on the PC's administration page.
+  * Changed or deleted records are applied if the web app's copy did not change during the outage. This is a compare-and-set: the change is applied only where the cloud still holds the value the PC saw when the outage began, field by field, so edits to different fields of one record both survive. Several offline edits of one record are joined into one. If the web app's copy did change, the web app's version stays and the PC's version goes on a list, "Offline changes to check", on the PC's administration page.
   * Clashes such as the same bed taken twice go on the same list.
 * Each change is made in the cloud with `app.actor` set to "<person> (offline on the hospital PC, <time>)", so the web app's own audit trail records it. Each batch also adds one summary line that carries the PC's own trail lines for that period (sign-ins, record opens), in pieces of 500, so nothing done offline is missing from the cloud's trail.
 * Changes go in batches, each in one transaction. A batch is marked as sent only after it commits, so a cut connection only repeats that batch.
@@ -128,7 +128,7 @@ The total is about 1.7 to 2.8 million written tokens and 6.5 to 11.5 hours, over
 * If the PC fails during an outage, the offline work since the outage began is lost. Keep paper forms as the last resort.
 * Windows services and the firewall rule are untested until the first install.
 * Neon's free compute hours: staff keep the database awake in the day anyway, and night copies are two hours apart. If usage climbs, the copies are spaced out further.
-* PostgreSQL for Windows must include `pgcrypto`, which the app uses. Stage 1 proves this first. If the npm package lacks it, the installer uses EnterpriseDB's own zip instead.
+* PostgreSQL 18 for Windows from npm includes `pgcrypto`, which the app uses (checked in the package's file list). It is still proved on a real Windows PC at install.
 
 ## Calls made without asking (can be changed)
 
@@ -138,7 +138,7 @@ The total is about 1.7 to 2.8 million written tokens and 6.5 to 11.5 hours, over
 * The PC switches to offline by itself after 2 minutes without the cloud.
 * When the web app and the PC both changed a record, the web app's version stays and the PC's version goes on the list.
 * Updates by downloading the new installer.
-* Block sizes for reserved numbers: 200 MRNs, 1,000 invoices, 5,000 ids per table.
+* Block sizes for reserved numbers: 200 patient numbers, 1,000 invoice numbers, 100 cash-up numbers. Plain ids start at 1,000,000,000 when the PC takes over.
 * Night copies every 2 hours, and a checksum check once a night.
 * A hand switch, "Work offline now", for an administrator.
 * An hourly file of the offline changes, saved to a second folder if one is set.

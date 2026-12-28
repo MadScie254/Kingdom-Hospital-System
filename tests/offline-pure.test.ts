@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,9 +9,13 @@ import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
 import { guardWrite, writeBlocked } from "../lib/offline/guard";
 import { FOLLOW_NOTE, offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { redact } from "../lib/offline/redact";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
+import { checkDue, nextDelayMs } from "../lib/offline/schedule";
+import { COLLECTIONS, TABLE } from "../lib/collections";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
+import { sameDatabase } from "../scripts/connect";
 
 const flag = (v?: string) => {
   if (v === undefined) delete process.env.NEXT_PUBLIC_KH_OFFLINE_PC;
@@ -119,4 +124,60 @@ test("the banner shows on the PC only", () => {
   assert.equal(renderToStaticMarkup(createElement(PcBanner)), "");
   flag("1");
   assert.match(renderToStaticMarkup(createElement(PcBanner)), /The internet is working\. Use the online hospital system/);
+});
+
+const at = (iso: string) => new Date(iso);
+
+test("the delay is 15 minutes by day and 2 hours by night, in Nairobi time", () => {
+  assert.equal(nextDelayMs(at("2026-12-28T03:00:00Z")), 15 * 60_000); // 06:00 in Nairobi
+  assert.equal(nextDelayMs(at("2026-12-28T18:59:00Z")), 15 * 60_000); // 21:59
+  assert.equal(nextDelayMs(at("2026-12-28T19:00:00Z")), 2 * 3_600_000); // 22:00
+  assert.equal(nextDelayMs(at("2026-12-28T02:59:00Z")), 2 * 3_600_000); // 05:59
+  assert.equal(nextDelayMs(at("2026-12-28T21:00:00Z")), 2 * 3_600_000); // midnight
+});
+
+test("the check is due once a night between 02:00 and 05:00 in Nairobi", () => {
+  assert.equal(checkDue(at("2026-12-27T23:30:00Z"), null), true); // 02:30
+  assert.equal(checkDue(at("2026-12-27T23:30:00Z"), at("2026-12-27T23:00:00Z")), false); // already done tonight
+  assert.equal(checkDue(at("2026-12-28T23:30:00Z"), at("2026-12-27T23:30:00Z")), true); // a new night
+  assert.equal(checkDue(at("2026-12-28T10:00:00Z"), null), false); // 13:00
+  assert.equal(checkDue(at("2026-12-27T23:00:00Z"), null), true); // 02:00 exactly
+  assert.equal(checkDue(at("2026-12-28T01:59:00Z"), null), true); // 04:59
+  assert.equal(checkDue(at("2026-12-28T02:00:00Z"), null), false); // 05:00 exactly
+  assert.equal(checkDue(at("2026-12-27T22:59:00Z"), null), false); // 01:59
+  assert.equal(checkDue(at("2026-12-27T23:30:00Z"), at("garbage")), true); // a lastCheck that cannot be read counts as never
+});
+
+test("connection strings, passwords and hosts are left out of log lines", () => {
+  const url = "postgresql://kh_pc:s3cretpw@ep-cool-123.eu-central-1.aws.neon.tech/kingdom_hospital?sslmode=require";
+  const out = redact(`connect ECONNREFUSED ep-cool-123.eu-central-1.aws.neon.tech:5432 for ${url}; password s3cretpw; also postgres://u:p@other.example/db`, [url]);
+  assert.doesNotMatch(out, /s3cretpw|neon\.tech|ep-cool|other\.example|kh_pc/);
+  assert.match(out, /ECONNREFUSED/);
+  assert.ok(redact("x".repeat(500), []).length <= 200);
+  assert.equal(redact("permission denied for table patients", ["not a url"]), "permission denied for table patients");
+});
+
+test("two addresses for one database are told apart from two databases", () => {
+  const a = "postgresql://root@localhost/kh_pc_it?host=/var/run/postgresql";
+  assert.equal(sameDatabase(a, a), true);
+  assert.equal(sameDatabase(a, "postgresql://other@LOCALHOST:5432/kh_pc_it"), true); // another login, host written in capitals, default port
+  assert.equal(sameDatabase(a, "postgresql://root@localhost/kh_cloud_it?host=/var/run/postgresql"), false);
+  assert.equal(sameDatabase("postgresql://u:p@ep-a.neon.tech/db", "postgresql://u:p@ep-b.neon.tech/db"), false);
+  assert.equal(sameDatabase("postgresql://root@localhost:5433/x", "postgresql://root@localhost/x"), false);
+});
+
+test("the cloud login for the PC reads what the PC copies, only that, and cannot change a row", () => {
+  const sql = readFileSync("docs/offline/pc-role.sql", "utf8");
+  const code = sql.replace(/--.*$/gm, ""); // the statements without their comments
+  const reads = [...code.matchAll(/grant select on\s+([^;]+?)\s+to kh_pc;/gi)].flatMap((m) => m[1].split(",").map((t) => t.trim()));
+  const wanted = [...COLLECTIONS.map((c) => TABLE[c]), "app_users", "app_config", "duty_people", "duty_devices", "duty_codes", "duty_screens"];
+  assert.deepEqual([...reads].sort(), [...wanted].sort());
+  assert.match(code, /grant select \(chain_pos, collection, record_id, op\) on audit_changes to kh_pc;/i); // never the old and new values
+  assert.match(code, /grant maintain on patients, invoices, cashups to kh_pc;/i);
+  assert.match(code, /grant usage, update on patient_mrn_seq, invoice_no_seq, cashup_no_seq to kh_pc;/i);
+  assert.doesNotMatch(code, /grant (all|insert|delete|truncate|references|trigger)\b/i);
+  assert.doesNotMatch(code, /grant update on (?!patient_mrn_seq|invoice_no_seq|cashup_no_seq)/i);
+  for (const left of ["hie_", "password_resets", "email_log", "audit_log", "duty_attempts"]) assert.equal(code.includes(left), false, left);
+  assert.match(sql, /^-- /); // the first line says what the file is and that it is run by hand
+  assert.match(code, /create role kh_pc login password 'REPLACE-WITH/i);
 });

@@ -184,6 +184,32 @@ Every response from the Worker, pages, API answers and static files, carries HST
 
 A Content Security Policy is sent in two parts. The enforced part only has directives that cannot break the app (no framing, no plugins, base and form targets limited to this site). The full policy (`default-src 'self'`, so nothing loads from or sends data to another site) is sent as `Content-Security-Policy-Report-Only`, and browsers post violations to `/api/csp-report`, which writes one short line each to the Worker log (at most 30 a minute, page path and blocked origin only). After a normal week of use with no lines, move the full policy to the enforcing header in `lib/security-headers.ts`.
 
+## Offline hospital PC
+
+A second build of the same app, for one always-on Windows PC in the hospital, so the hospital can keep working when the internet is down. The web app (the online hospital system) is not changed by it. The design is in `docs/superpowers/specs/2026-12-28-offline-backup-design.md`.
+
+What is built so far (stages 1 and 2):
+
+- **Runs on a PC.** `npm run pc:build` makes the PC build (`NEXT_PUBLIC_KH_OFFLINE_PC=1`). It talks to the PC's own PostgreSQL through `DATABASE_URL` (node-postgres, not the Neon driver) and sets its cookies without `Secure`, because the PC serves plain http on the hospital's network. The web build never contains that code.
+- **SHA is left out.** On the PC the SHA screens and calls answer "SHA will soon be available on the offline hospital system" and point to the web app. Billing and everything else stay.
+- **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out, with a banner: "The internet is working. Use the online hospital system (the web app)."
+- **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number.
+
+The commands read two addresses: `CLOUD_DATABASE_URL` (the web app's database; only read, apart from taking number blocks) and `LOCAL_DATABASE_URL` (the PC's own; refused unless it is on this computer). The two must be different databases. The log shows counts and positions only, never an address or a password.
+
+```bash
+npx tsx scripts/offline.ts setup          # the schema and the PC's own tables
+npx tsx scripts/offline.ts copy           # copy everything from the cloud, then take number blocks
+npx tsx scripts/offline.ts follow         # keep copying what changed; Ctrl+C stops it (add --once for a single cycle)
+npx tsx scripts/offline.ts check          # catch up, then compare every table with the cloud's and fix what differs
+```
+
+`follow` copies every 15 minutes from 06:00 to 22:00 Nairobi time and every 2 hours at night, tops up the number blocks when less than half is left, and runs the check once a night between 02:00 and 05:00. A copy asks for a full copy again when the PC's position is not in the cloud's change list, when the list has a gap, or when 5,000 or more changes are waiting.
+
+`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and cannot change a row). Nothing runs it; the database owner reads and runs it once.
+
+Not built yet: the switch to offline mode and working on the PC, the hourly file of offline changes, sending offline work back when the internet returns, and the installer. The first install has to be tested on a real Windows PC.
+
 ## Backups
 
 A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every record table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The audit trail only grows, so each night adds just its new lines under `trail/`, and those do not expire. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. The staff check in tables are included the same way. Redeploy the Cloudflare copy after applying the schema, or the nightly backup does not know about them. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.

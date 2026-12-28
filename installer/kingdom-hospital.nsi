@@ -58,7 +58,7 @@ Var DeleteBox
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Kingdom Hospital offline hospital system"
-!define MUI_WELCOMEPAGE_TEXT "This sets up the offline hospital system on this PC. It keeps a copy of the web app's data here and takes over when the internet is down, so staff can go on working.$\r$\n$\r$\nEverything it needs is inside this installer.$\r$\n$\r$\nThis installer is not signed, so Windows may have said 'unknown publisher' when you started it. That is expected: click 'More info', then 'Run anyway'.$\r$\n$\r$\nClick Next to install."
+!define MUI_WELCOMEPAGE_TEXT "This sets up the offline hospital system on this PC. It keeps a copy of the web app's data here and takes over when the internet is down, so staff can go on working.$\r$\n$\r$\nEverything it needs is inside this installer.$\r$\n$\r$\nThis installer is not signed, so Windows may have said 'unknown publisher' when you started it. That is expected: click 'More info', then 'Run anyway'.$\r$\n$\r$\nClick Install to begin."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 
@@ -123,10 +123,11 @@ Function .onInit
 FunctionEnd
 
 Function OpenSetupPage
-  ExecShell "open" "http://localhost:$Port/setup"
+  ; Through Explorer, so the browser opens as the person who is signed in to Windows and not with this installer's administrator rights.
+  Exec '"$WINDIR\explorer.exe" "http://localhost:$Port/setup"'
 FunctionEnd
 
-; The last line of the tool's install log: what stopped the install, in words. Leaves it on the stack. Uses $R0 to $R2, which nothing keeps.
+; The last line of the tool's install log: what stopped the install, in words. Leaves it on the stack. Uses $R0 to $R3, which nothing keeps.
 Function LastLogLine
   StrCpy $R2 ""
   ClearErrors
@@ -137,7 +138,15 @@ Function LastLogLine
       ${If} ${Errors}
         ${ExitDo}
       ${EndIf}
-      StrCpy $R1 $R1 -2 ; the line break
+      ${Do} ; the line break: the tool ends its lines with LF alone, a text editor may have made them CR LF
+        StrCpy $R3 $R1 1 -1
+        ${If} $R3 == "$\n"
+        ${OrIf} $R3 == "$\r"
+          StrCpy $R1 $R1 -1
+        ${Else}
+          ${ExitDo}
+        ${EndIf}
+      ${Loop}
       ${If} $R1 != ""
         StrCpy $R2 $R1
       ${EndIf}

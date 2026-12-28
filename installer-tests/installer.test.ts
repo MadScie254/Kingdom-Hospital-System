@@ -74,6 +74,27 @@ test("the script deletes only what it installed and holds no secret", () => {
   assert.match(part(script(), /^Section "Uninstall"\s*$/m), /uninstall\$R0 --program "\$INSTDIR" --data "\$APPDATA\\Kingdom Hospital"/, "the data folder is the one the tool names");
 });
 
+test("the finish page opens the setup page through Explorer, so the browser does not run with administrator rights", () => {
+  const nsi = script();
+  const open = part(nsi, /^Function OpenSetupPage\s*$/m);
+  assert.match(open, /\$WINDIR\\explorer\.exe/, "Explorer starts the browser as the person signed in to Windows");
+  assert.match(open, /localhost:\$Port\/setup/);
+  assert.doesNotMatch(nsi, /ExecShell/, "ExecShell from the elevated installer starts the browser as an administrator");
+});
+
+test("the last line of the install log is read whole, whether the line ends in LF or in CR LF", () => {
+  const read = part(script(), /^Function LastLogLine\s*$/m);
+  assert.match(read, /\$\\n/, "a line feed is taken off");
+  assert.match(read, /\$\\r/, "a carriage return is taken off");
+  assert.doesNotMatch(read, /StrCpy \$R1 \$R1 -2/, "never a fixed two characters: the tool ends its lines with LF alone, and two would cut the last letters off");
+});
+
+test("the welcome page names the button the person presses", () => {
+  const nsi = script();
+  assert.match(nsi, /Click Install to begin\./, "the page before the install page has an Install button");
+  assert.doesNotMatch(nsi, /Click Next to install/);
+});
+
 test("the build refuses a stage folder that is empty and says how to make one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kh-installer-empty-"));
   try {

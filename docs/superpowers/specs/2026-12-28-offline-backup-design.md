@@ -55,7 +55,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 ### On the PC
 
-* The installer holds Node.js, the app built for Node, and PostgreSQL. It sets up two Windows services, the database and the app, which start with the PC without anyone signing in. It opens the app's port to the private network in the Windows firewall. Data lives in `C:\ProgramData\Kingdom Hospital`.
+* The installer holds Node.js, the app built for Node, and PostgreSQL. It sets up three Windows services, the database, the app and the engine (see the calls made in stage 4), which start with the PC without anyone signing in. It opens the app's port to the private network in the Windows firewall. Data lives in `C:\ProgramData\Kingdom Hospital`.
 * A setup page on the PC itself (`http://localhost:<port>/setup`) takes the cloud connection for the PC's own database role, then copies everything down.
 * The web app talks to Neon over HTTP, which a local PostgreSQL does not speak. With the backup switch on, the app uses a small adapter with the same two calls (query and transaction) over a normal PostgreSQL connection. With the switch off, the code path is the one the web app has today.
 * The PC's own state (how far it has followed, the reserved number blocks, the list of offline changes to check, its own entrance screens) lives in tables that exist only on the PC. Check-ins (`attendance`) are in the audit trail like every other record, so no separate change log is kept; the check-in administration is refused while the PC is offline.
@@ -158,3 +158,17 @@ Calls made in stage 3 (working offline and sending the work back), also open to 
 * The PC looks at the web app's robots page, not at its database, so a web app that answers while its database is down is noticed only at the next copy (up to 15 minutes by day, up to 2 hours at night). An administrator can start the offline work by hand at once.
 * The hourly file is named `offline-changes-YYYYMMDD-HHmm.json` in Nairobi time, the newest three stay in each folder, and `push-file` sends one from any computer that can reach the cloud database. The file holds patient records.
 * When a reserved block of numbers runs out the screen says so in plain words and the rest of the work goes on.
+
+Calls made in stage 4 (the Windows installer), also open to change:
+
+* Three Windows services, not two: `KingdomHospitalDB`, `KingdomHospitalApp` and `KingdomHospitalEngine`. The engine is its own process, so Windows can keep it running when the app stops.
+* The setup page and the staff guide are served by a small "front" that sits in front of the app, in plain HTML and Node outside the Next app. They work while the app is down, and the web app's code and Worker size do not change. The front serves `/setup` only to a person at the PC itself (from another computer it answers "Not found."), gives its own pages a strict content policy, and writes the caller's real address into the header the app already reads for the audit trail.
+* The PC's address is on port 80, or 8080 when 80 is taken. The app listens inside the PC on 3811 and PostgreSQL on 54329 (or the next free port of each), both on the PC only.
+* The firewall rule `KingdomHospitalPC` opens only the PC's port, only to the local subnet, on every network profile: Windows often marks a Wi-Fi network "Public", so a rule for "Private" only would silently not apply.
+* The services run as `NT AUTHORITY\NetworkService`, never as SYSTEM or an administrator. The cloud login lives only in `C:\ProgramData\Kingdom Hospital\config\pc.env`; service definitions, command lines and logs never hold it. The database administrator's password is in `config\pg-admin.env`, readable by SYSTEM and Administrators only, so a repeat install can still reach the database. The app and the engine never read it.
+* The PC's database is made with `initdb --locale=C -E UTF8` and `timezone = 'UTC'` (the cloud's collation and time), a login role `kh_app` that is not a superuser, and password login on the PC's own address only.
+* On Windows `initdb` drops the Administrators rights from its own token, so the empty database folder gets a temporary grant for Authenticated Users while `initdb` runs, and is reset straight after. This is the likeliest place for the first install to fail, and `docs/offline/first-install.md` says what to read when it does.
+* An install over a PC that is working offline or sending its work is refused before anything is stopped. An update replaces the program folders and keeps the data and the settings. A data folder left half-made by a power cut is moved aside to `data.unfinished-<time>`, never deleted.
+* The uninstaller keeps all the data unless the administrator ticks a box and confirms a second time.
+* Windows 10 or 11, 64-bit. The installer is not signed (Windows shows "unknown publisher" once) and there are no automatic updates. Nothing is published without the owner's say-so: the first installer is for the first install on a real PC.
+* The installer's tests run with `npm run installer:test`, not `npm test`, because they build the app, fetch about 140 MB from npm (cached) and run `makensis`.

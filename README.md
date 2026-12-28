@@ -188,13 +188,14 @@ A Content Security Policy is sent in two parts. The enforced part only has direc
 
 A second build of the same app, for one always-on Windows PC in the hospital, so the hospital can keep working when the internet is down. The web app (the online hospital system) is not changed by it. The design is in `docs/superpowers/specs/2026-12-28-offline-backup-design.md`.
 
-What is built so far (stages 1 to 3):
+What is built (stages 1 to 4):
 
 - **Runs on a PC.** `npm run pc:build` makes the PC build (`NEXT_PUBLIC_KH_OFFLINE_PC=1`). It talks to the PC's own PostgreSQL through `DATABASE_URL` (node-postgres, not the Neon driver) and sets its cookies without `Secure`, because the PC serves plain http on the hospital's network. The web build never contains that code.
 - **SHA is left out.** On the PC the SHA screens and calls answer "SHA will soon be available on the offline hospital system" and point to the web app. Billing and everything else stay.
 - **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out and the log of who opened a record (which writes only the PC's own audit log), with a banner: "The internet is working. Use the online hospital system (the web app)."
 - **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number. When a block runs out the screen says so in plain words and the rest of the work goes on.
 - **Works offline and sends the work back.** When the web app has not answered for 2 minutes the PC takes over by itself (or an administrator presses "Work offline now" and gives their password): everyone signs in with the same email and password and works on the PC as in the web app, except SHA. Every hour it saves a file of the work. When the web app is back (two good looks 30 seconds apart; an outage started by hand ends only when an administrator says so) the PC stops taking work, sends it and goes back to following.
+- **Installs on one Windows PC.** One installer sets up the database, the app, the engine, a setup page for the cloud login and a staff guide, and everything starts with the PC. See "Installing on the hospital PC" below.
 
 ### The three modes
 
@@ -241,7 +242,46 @@ npx tsx scripts/offline.ts check          # catch up, then compare every table w
 
 `docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; it now also needs write rights, because to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it; the database owner reads and runs it once.
 
-Not built yet (stage 4): the Windows installer that sets up PostgreSQL, the app and the engine as services, the setup page and the staff guide. Today the PC code runs only through the commands above on a prepared machine, and the first install has to be tested on a real Windows PC. The PC's login on the cloud (`docs/offline/pc-role.sql`) has not been applied to the real database: the database owner does that when the PC is installed.
+### Installing on the hospital PC
+
+**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW) and the staff guide. It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
+
+**Building it.** Linux only; Windows is not needed. The two tools are not part of the project and a new container does not have them:
+
+```bash
+apt-get install -y --no-install-recommends nsis p7zip-full
+npm ci
+npm run installer:build    # fetches the Windows pieces from npm (cached in installer/cache), builds the PC app, stages it, runs makensis
+npm run installer:test     # the same steps with checks: the stage, the installer's size and contents, no secret inside, the database set-up
+```
+
+The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written to `dist/`. `npm run installer:test` is separate from `npm test` because it builds the app, downloads about 140 MB (once, then cached) and runs `makensis`; it takes about four minutes. Its database checks need `PGTEST_CLOUD` and `PGTEST_PC` (two local databases, as for the offline tests); without them those checks are skipped. `installer/versions.json` pins the three Windows pieces with their npm integrity hashes, and holds the installer's version, which is also the file version Windows shows.
+
+**On the PC** (Windows 10 or 11, 64-bit). The installer needs administrator rights, and Windows shows "unknown publisher" once, because the installer is not signed.
+
+- Three Windows services start with the PC, with nobody signed in, as `NT AUTHORITY\NetworkService`: `KingdomHospitalDB` (PostgreSQL), `KingdomHospitalApp` (the app, and in front of it a small web server, the "front", that serves the setup page and the staff guide itself and passes every other request to the app) and `KingdomHospitalEngine` (the engine of "The three modes"). Windows restarts a service that stops.
+- The PC's address is on port 80, or 8080 when 80 is taken. The app listens only inside the PC, and PostgreSQL only on the PC's own address. The firewall rule `KingdomHospitalPC` opens only the PC's port, only to the local subnet, on every network profile.
+- Data is in `C:\ProgramData\Kingdom Hospital`: `config\pc.env` (the PC's settings and the cloud login; only the system, administrators and the services may read it), `data\` (the database), `offline-changes\` (the hourly files) and `logs\`. The programs are in `C:\Program Files\Kingdom Hospital`.
+- The setup page, `http://localhost/setup` (or `:8080`), opens only on the PC itself. The staff guide is at `/guide` on the PC's address.
+
+**First install, update and uninstall.** `docs/offline/first-install.md` is the checklist for the first install: what to see at each step and what to send back if it fails. To update, run the new installer: it keeps the data and the settings, and it stops before it touches anything when the PC is working offline or sending its work. The uninstaller (Windows Settings, Apps) removes the services and the firewall rule, and keeps all the data unless its box "Also delete the hospital data" is ticked and confirmed a second time.
+
+**The PC tool.** `node.exe pc.cjs <command>`, in `C:\Program Files\Kingdom Hospital\pc`, with `--data <folder>` and `--program <folder>` only when they are not the defaults:
+
+| Command | What it does |
+| --- | --- |
+| `install --version <n>` | sets up the PC (the installer runs it; safe to repeat) |
+| `precheck` | may an install go over this PC? Exit code 0 yes, 10 it is working offline, 11 its state could not be read |
+| `uninstall [--delete-data]` | removes the services and the firewall rule; the data stays unless `--delete-data` is given |
+| `diagnose [--pause]` | saves a diagnostics file on the Desktop: ports, services, the names of the settings, the PC database's state, disk space, who may open what and the end of each log. No passwords |
+| `push-file <file>` | sends a saved file of offline work to the web app |
+| `app`, `engine` | what the app service and the engine service run |
+
+**Still open.**
+
+- The installer has never run on a real Windows PC. The first install is the first real test of the services, the folder permissions and the firewall rule.
+- The PC's login on the cloud (`docs/offline/pc-role.sql`) has not been applied to the real database: the database owner does that when the PC is installed.
+- The installer is not published and not signed, and there are no automatic updates. Version 1 serves plain http on the hospital's network.
 
 ## Backups
 

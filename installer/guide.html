@@ -1,1 +1,180 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Kingdom Hospital offline PC</title><p>The staff guide is written in a later task. This PC is at __ADDRESS__.</p></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kingdom Hospital offline system: staff guide</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px/1.55 system-ui, "Segoe UI", Arial, sans-serif; color: #14304f; background: #fff; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { color: #0A6AE0; font-size: 1.7rem; line-height: 1.25; margin: 0 0 .75rem; }
+  h2 { color: #0A6AE0; font-size: 1.3rem; line-height: 1.3; margin: 2.5rem 0 .5rem; padding-top: .75rem; border-top: 2px solid #d6e4f7; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .25rem; }
+  p { margin: .5rem 0; }
+  ol, ul { padding-left: 1.4rem; }
+  li { margin: .6rem 0; }
+  code, pre { font: .9rem/1.45 ui-monospace, Consolas, "Courier New", monospace; background: #eef4fc; border-radius: 4px; }
+  code { padding: .1rem .3rem; overflow-wrap: anywhere; }
+  pre { padding: .75rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .lead { font-size: 1.1rem; }
+  .address { background: #eef4fc; border-left: 6px solid #0A6AE0; border-radius: 0 6px 6px 0; padding: .5rem 1rem; margin: 1.25rem 0; }
+  .mode { border: 1px solid #c7d7ec; border-radius: 6px; padding: .25rem 1rem; margin: .75rem 0; }
+  .banner { font-weight: 600; }
+  .careful { background: #fff6ec; border-left: 6px solid #b4540a; border-radius: 0 6px 6px 0; padding: .25rem 1rem; margin: 1rem 0; }
+  .hint { color: #4a5f78; font-size: .9rem; }
+  nav ul { list-style: none; padding: 0; }
+  nav li { margin: .3rem 0; }
+  a { color: #0A6AE0; }
+  a:focus-visible { outline: 3px solid #0A6AE0; outline-offset: 2px; }
+  @media print {
+    body { font-size: 11pt; line-height: 1.4; color: #000; }
+    main { max-width: none; padding: 0; }
+    h1, h2, a { color: #000; }
+    a { text-decoration: none; }
+    nav { display: none; }
+    h2 { break-after: avoid; margin-top: 1.5rem; }
+    li, .mode, .address, .careful, pre { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Kingdom Hospital offline system: staff guide</h1>
+<p class="lead">This PC keeps its own copy of the hospital system. When the internet goes down, it takes over, so work does not stop.</p>
+
+<div class="address">
+<p>Open <strong>__ADDRESS__</strong> in the browser of any computer, tablet or phone on the hospital Wi-Fi.</p>
+<p>Save it as a bookmark called <strong>Kingdom Hospital offline</strong>.</p>
+</div>
+
+<nav aria-label="Sections">
+<ul>
+<li><a href="#what">What this PC is</a></li>
+<li><a href="#down">When the internet goes down</a></li>
+<li><a href="#back">When the internet comes back</a></li>
+<li><a href="#first">For the administrator: the first time</a></li>
+<li><a href="#monthly">For the administrator: every month</a></li>
+<li><a href="#fails">If the PC itself fails</a></li>
+<li><a href="#update">Updating and removing</a></li>
+</ul>
+</nav>
+
+<section>
+<h2 id="what">What this PC is</h2>
+<p>This PC is a backup of the hospital system. The web app, which is the online hospital system, is still the main one. This PC is the offline hospital system.</p>
+<p>While the internet works, the PC only follows the web app. It copies what changed every few minutes. You cannot change records on the PC at that time. Use the web app, as always.</p>
+<p>When the web app cannot be reached for 2 minutes, the PC takes over by itself. Work goes on, on the PC. When the internet is back, the PC sends the work to the web app and goes back to following.</p>
+<p>The banner at the top of every page says which of the three the PC is doing.</p>
+<div class="mode">
+<p class="banner">The internet is working. Use the online hospital system (the web app).</p>
+<p>The PC is following the web app. Use the web app.</p>
+</div>
+<div class="mode">
+<p class="banner">Offline hospital system: working on the hospital PC, copy from 14:05, 28 Dec</p>
+<p>The PC has taken over. Work on it as usual. The time is when the PC last copied the web app.</p>
+</div>
+<div class="mode">
+<p class="banner">The internet is back. Sending the offline work to the web app. Please wait.</p>
+<p>The PC is sending the work. Wait about a minute.</p>
+</div>
+</section>
+
+<section>
+<h2 id="down">When the internet goes down</h2>
+<ol>
+<li>Open the bookmark <strong>Kingdom Hospital offline</strong>. It opens the address of this PC.</li>
+<li>Sign in with your usual email and password. They are the same as in the web app.</li>
+<li>Read the banner. It should say "Offline hospital system: working on the hospital PC". Work as you always do. What was done in the web app after the time in the banner is not on this PC.</li>
+<li>The entrance screen must show the page of this PC. In the address bar of the entrance screen, type the address of this PC and add <code>/watch</code> at the end. Staff type their staff number as before. HR confirms these check-ins afterwards.</li>
+<li>If something looks wrong, tell the administrator. Do not switch the PC off.</li>
+</ol>
+
+<h3>What does not work offline</h3>
+<ul>
+<li>SHA. The screens say that it will soon be available on the offline hospital system. Everything else, billing included, works.</li>
+<li>Staff accounts and passwords: making an account, changing a password, signing up and resetting a password. Do these in the web app. This way the PC and the web app never disagree about who may sign in.</li>
+<li>E-mail. Nothing is sent while the PC is offline.</li>
+<li>The check-in administration. HR sets it up in the web app.</li>
+</ul>
+
+<h3>Numbers</h3>
+<p>The PC keeps its own blocks of patient, invoice and cash-up numbers, so no number is used twice. If a block of numbers is used up, the screen says so. That kind of record cannot be made until the internet is back. Other work goes on.</p>
+
+<h3>Safety copy</h3>
+<p>Every hour the PC saves a file with all the work done offline. See "If the PC itself fails".</p>
+</section>
+
+<section>
+<h2 id="back">When the internet comes back</h2>
+<p>You do not need to do anything. The PC looks at the web app every 30 seconds. When the web app has answered twice, 30 seconds apart, the PC stops taking work and sends what it holds.</p>
+<p>The banner says "The internet is back. Sending the offline work to the web app. Please wait." This takes about a minute. Do not start new work. If you try to save, the screen says "Try again in a minute." Wait, then try again.</p>
+<p>When it is done, the banner goes back to "The internet is working. Use the online hospital system (the web app)." For one day it also says when the work was sent and how many changes went in. Now go back to the web app and carry on there.</p>
+
+<h3>Administrators: Offline changes to check</h3>
+<p>The web app wins. If the same thing was changed in both places, or the web app refused a change, the web app's version is kept. The PC's version goes into the list <strong>Offline changes to check</strong>, with who made it.</p>
+<p>On the PC (not in the web app), open <strong>Offline system</strong> in the menu. For each change, read both versions. Enter anything that is still needed in the web app. Then write a note and press "Mark as checked".</p>
+
+<div class="careful">
+<p>If an administrator started the offline work by hand ("Work offline now"), the PC does not go back by itself. An administrator presses "Send offline work and go back online".</p>
+</div>
+</section>
+
+<section>
+<h2 id="first">For the administrator: the first time</h2>
+<ol>
+<li>Use a Windows 10 or 11 PC (64-bit) that stays on day and night, with 8 GB of free disk. Sign in to Windows as an administrator.</li>
+<li>Run the installer, <code>KingdomHospitalOffline-&lt;version&gt;-setup.exe</code>. Windows shows "Windows protected your PC", because the installer is not signed by a known publisher. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+<li>Follow the installer and press Install. It takes a few minutes. At the end it shows the addresses of this PC. Write them down.</li>
+<li>Open the setup page on this PC: <code>http://localhost/setup</code>. If the installer said that the PC uses port 8080, type <code>http://localhost:8080/setup</code>. This page opens only on this PC, not on other computers.</li>
+<li>Paste the web app's database login that the database owner made for this PC. Press <strong>Check</strong>. It tells you whether the login works. Then press <strong>Save and copy</strong>.</li>
+<li>The first copy sets aside blocks of numbers for this PC. In the web app, the next patient number jumps by 200, the next invoice number by 1000 and the next cash-up number by 100, once. Nothing is lost. There are only gaps in the numbers.</li>
+<li>Wait. The table "What the PC is doing" must say "Following the web app." and show a time for "Last copy". The first copy can take several minutes.</li>
+<li>In the router, give this PC a fixed address (an "address reservation"). If you do not, the address can change after a power cut and the bookmarks stop working.</li>
+<li>On each computer that staff use, make the bookmark <strong>Kingdom Hospital offline</strong>. On the entrance screen, use the same address followed by <code>/watch</code>.</li>
+<li>Keep the hospital Wi-Fi for staff only, with a strong password. Anyone who can join the Wi-Fi can reach the sign-in page of this PC.</li>
+<li>Turn on BitLocker for the PC's disk, with the TPM only and no start-up PIN, so the PC can restart by itself after a power cut. Keep the recovery key away from this PC. Set a Windows password. Keep the PC in a locked room, on a UPS (a battery that carries the PC through short power cuts).</li>
+</ol>
+</section>
+
+<section>
+<h2 id="monthly">For the administrator: every month</h2>
+<ol>
+<li>Open the PC's page. The banner should say "The internet is working. Use the online hospital system (the web app)." If it says anything else, find out why.</li>
+<li>Open <strong>Offline system</strong> in the menu. "Last copy" should be recent: within 15 minutes by day and within 2 hours at night. The PC tops up its blocks of numbers by itself while the internet works. If one stays low, tell the person who looks after the system.</li>
+<li>Look in the two folders of hourly files: <code>C:\ProgramData\Kingdom Hospital\offline-changes</code> and the second folder that is set on the "Offline system" page, for example a USB stick. After an outage there is a file for each hour of it. Each folder keeps the newest three. Check that the second folder is still there.</li>
+<li>Both folders hold patient records. Keep them where only the hospital's staff can read them.</li>
+<li>Keep Windows updates on. A restart is safe. The PC starts everything again by itself in about a minute and nobody has to sign in to Windows. In that minute the page says "The hospital system is starting up".</li>
+</ol>
+</section>
+
+<section>
+<h2 id="fails">If the PC itself fails</h2>
+<ol>
+<li>Use the paper forms until the web app or the PC works again. Enter the paper forms afterwards.</li>
+<li>The offline work is in the hourly files: <code>C:\ProgramData\Kingdom Hospital\offline-changes</code> on the PC and the second folder. Take the newest file. Its name is <code>offline-changes-YYYYMMDD-HHmm.json</code>, the date and the time in Nairobi.</li>
+<li>Send the file to the web app. Give it to the person who looks after the system. They can send it from any computer that can reach the web app's database, with <code>pc.cjs push-file &lt;file&gt;</code>. Send each file only once. The command says how many changes went in, how many were already there and how many are to check.</li>
+<li>If the PC still starts, an administrator can send the file from it. Open the Start menu, type cmd, right-click "Command Prompt" and choose Run as administrator. Then type this on one line, with the name of your file:
+<pre>"C:\Program Files\Kingdom Hospital\node\node.exe" "C:\Program Files\Kingdom Hospital\pc\pc.cjs" push-file "C:\ProgramData\Kingdom Hospital\offline-changes\offline-changes-20261228-1405.json"</pre></li>
+<li>To replace the PC, send the newest hourly file first. Then set up another PC as in "For the administrator: the first time". The new PC makes a fresh copy from the web app.</li>
+</ol>
+</section>
+
+<section>
+<h2 id="update">Updating and removing</h2>
+<h3>Updating</h3>
+<p>Run the new installer on the same PC. It keeps the data and the settings. There are no automatic updates.</p>
+<p>If the PC works offline or is still sending its work, the installer stops and says so. Wait until the banner says "The internet is working. Use the online hospital system (the web app)." Then run the installer again.</p>
+
+<h3>Removing</h3>
+<p>Open Windows Settings, then Apps, find "Kingdom Hospital" and choose Uninstall. The hospital data stays on the PC unless you tick the box "Also delete the hospital data (cannot be undone)" and confirm a second time. The data holds patient records, so tick it only when the PC leaves the hospital.</p>
+
+<h3>If something does not work</h3>
+<p>Open the Start menu and open the folder "Kingdom Hospital". Right-click "Collect diagnostics" and choose Run as administrator. It saves a text file on the Desktop. The file holds no passwords. Send it to the person who looks after the system.</p>
+</section>
+
+</main>
+</body>
+</html>

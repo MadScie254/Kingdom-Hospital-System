@@ -13,3 +13,6 @@ AGENTS.md
 installer/cache
 installer/stage
 dist
+
+# The engine's hourly file of offline work holds patient data: never commit it.
+offline-changes/

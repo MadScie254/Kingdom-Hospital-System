@@ -11,12 +11,15 @@ import { CLOUD, holdDb, PC } from "./helpers/offline-db";
 const skip = !PC;
 const OTHER = CLOUD ?? "postgresql://root@localhost/none?host=/var/run/postgresql";
 let release: () => Promise<void> = async () => {};
+// The engine saves an hourly file of offline work; these runs must not leave one in the repository.
+const filesDir = mkdtempSync(join(tmpdir(), "kh-engine-files-"));
 
 // Other test files run side by side, and some of them start the engine: this file holds the PC database for its whole run.
 before(async () => {
   if (!skip) release = await holdDb(PC!);
 });
 after(async () => {
+  rmSync(filesDir, { recursive: true, force: true });
   await release();
 });
 
@@ -70,7 +73,7 @@ test("the engine hears when its database connection is lost, and a normal releas
 });
 
 const runCli = (args: string[], env: Record<string, string>) =>
-  spawnSync("npx", ["tsx", "scripts/offline.ts", ...args], { encoding: "utf8", timeout: 90_000, env: { ...process.env, ...env } });
+  spawnSync("npx", ["tsx", "scripts/offline.ts", ...args], { encoding: "utf8", timeout: 90_000, env: { ...process.env, KH_OFFLINE_DIR: filesDir, ...env } });
 
 test("run stops at once, with code 4, when another engine holds the lock", { skip }, async () => {
   const lock = await acquireEngineLock(PC!, never);

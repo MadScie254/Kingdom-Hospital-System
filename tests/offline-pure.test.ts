@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { POST as hie } from "../app/api/hie/[action]/route";
 import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
+import { touched } from "../lib/offline/follow";
 import { offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
@@ -46,4 +47,22 @@ test("cookies carry Secure on the web app and not on the PC", () => {
   assert.doesNotMatch(sessionCookie("t"), /Secure/);
   assert.doesNotMatch(clearCookie(), /Secure/);
   assert.doesNotMatch(setCookie("n", "v", 5), /Secure/);
+});
+
+test("the last line for a record decides what the PC does with it", () => {
+  const t = touched([
+    { collection: "patients", record_id: "1", op: "create", chain_pos: "1" },
+    { collection: "patients", record_id: "1", op: "delete", chain_pos: "2" },
+    { collection: "patients", record_id: "2", op: "update", chain_pos: 3 },
+    { collection: "patients", record_id: "2", op: "update", chain_pos: 4 },
+    { collection: "patients", record_id: "3", op: "delete", chain_pos: 5 },
+    { collection: "patients", record_id: "3", op: "create", chain_pos: 6 },
+    { collection: "labOrders", record_id: "9", op: "create", chain_pos: 7 },
+    { collection: "nope", record_id: "9", op: "create", chain_pos: 8 },
+  ]);
+  assert.deepEqual(t.fetch.get("patients"), [2, 3]);
+  assert.deepEqual(t.gone.get("patients"), [1]);
+  assert.deepEqual(t.fetch.get("lab_orders"), [9]);
+  assert.equal(t.fetch.has("nope"), false);
+  assert.equal(t.last, 8);
 });

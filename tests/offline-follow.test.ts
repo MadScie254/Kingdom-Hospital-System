@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
 import { copyAll } from "../lib/offline/copy";
+import { followOnce } from "../lib/offline/follow";
 import { getState, setState } from "../lib/offline/state";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
+import type { Db } from "../lib/offline/types";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
 import { CLOUD, holdDb, PC, reset } from "./helpers/offline-db";
 
@@ -87,4 +89,143 @@ test("tableOfCollection maps names", () => {
   assert.equal(tableOfCollection("labOrders"), "lab_orders");
   assert.equal(tableOfCollection("app_users"), "app_users");
   for (const n of ["nope", "constructor", "__proto__"]) assert.equal(tableOfCollection(n), undefined);
+});
+
+const same = async (sql: string) => assert.deepEqual(await pc.query(sql), await cloud.query(sql));
+const addPatient = async (name: string, more: object = {}) =>
+  (await cloud.query(`insert into patients (data) values ($1::jsonb) returning id`, [JSON.stringify({ name, ...more })]))[0].id as number;
+
+test("creates, updates and deletes in the cloud reach the PC", { skip }, async () => {
+  await fresh();
+  const a = await addPatient("A");
+  const b = await addPatient("B");
+  await copyAll(cloud, pc);
+  await addPatient("C");
+  await cloud.query(`update patients set data = data || '{"name":"A2"}'::jsonb where id = $1`, [a]);
+  await cloud.query(`delete from patients where id = $1`, [b]);
+  const r = await followOnce(cloud, pc);
+  assert.equal(r.resync, false);
+  await same(`select id, data from patients order by id`);
+  assert.equal((await pc.query(`select count(*)::int as n from patients`))[0].n, 2);
+});
+
+test("a changed password reaches the PC though the change list never holds the hash", { skip }, async () => {
+  await fresh();
+  await cloud.query(`insert into app_users (email, name, role, password_hash) values ('a@b.c', 'A', 'admin', crypt('pw', gen_salt('bf', 4)))`);
+  await copyAll(cloud, pc);
+  await cloud.query(`update app_users set password_hash = crypt('new', gen_salt('bf', 4)) where email = 'a@b.c'`);
+  const line = (await cloud.query(`select after from audit_changes where collection = 'app_users' order by chain_pos desc limit 1`))[0];
+  assert.doesNotMatch(String(line.after), /\$2[aby]\$/);
+  await followOnce(cloud, pc);
+  await same(`select email, password_hash from app_users`);
+  assert.equal((await pc.query(`select (password_hash = crypt('new', password_hash)) as ok from app_users`))[0].ok, true);
+});
+
+test("a very large record arrives whole though the change list holds only its fingerprint", { skip }, async () => {
+  await fresh();
+  const id = await addPatient("Big");
+  await copyAll(cloud, pc);
+  await cloud.query(`update patients set data = data || $2::jsonb where id = $1`, [id, JSON.stringify({ scan: "y".repeat(30000) })]);
+  await followOnce(cloud, pc);
+  assert.equal((await pc.query(`select length(data->>'scan')::int as n from patients where id = $1`, [id]))[0].n, 30000);
+});
+
+test("a cycle that fails changes nothing, and the next one catches up", { skip }, async () => {
+  await fresh();
+  const a = await addPatient("A");
+  await copyAll(cloud, pc);
+  const before = await getState(pc, "followed_pos");
+  await cloud.query(`update patients set data = data || '{"name":"A2"}'::jsonb where id = $1`, [a]);
+  const noCloud: Db = { query: async () => { throw new Error("cloud went away"); }, transaction: async () => { throw new Error("cloud went away"); } };
+  await assert.rejects(followOnce(noCloud, pc), /cloud went away/);
+  const failsMidway: Db = { query: (t, p) => pc.query(t, p), transaction: (qs) => pc.transaction([...qs, pc.query("select 1 / 0")]) };
+  await assert.rejects(followOnce(cloud, failsMidway), (e: any) => e.code === "22012");
+  assert.equal(await getState(pc, "followed_pos"), before);
+  assert.equal((await pc.query(`select data->>'name' as name from patients where id = $1`, [a]))[0].name, "A");
+  await followOnce(cloud, pc);
+  assert.equal((await pc.query(`select data->>'name' as name from patients where id = $1`, [a]))[0].name, "A2");
+});
+
+test("a position the cloud does not have, or too many waiting changes, ask for a new full copy", { skip }, async () => {
+  await fresh();
+  await addPatient("A");
+  await copyAll(cloud, pc);
+  const top = Number(await getState(pc, "followed_pos"));
+  await setState(pc, "followed_pos", String(top + 10));
+  const ahead = await followOnce(cloud, pc);
+  assert.equal(ahead.resync, true);
+  await setState(pc, "followed_pos", String(top));
+  await addPatient("B");
+  await addPatient("C");
+  const many = await followOnce(cloud, pc, 2);
+  assert.equal(many.resync, true);
+  assert.equal((await followOnce(cloud, pc, 3)).resync, false);
+});
+
+test("check-in settings are copied whole, and a cycle writes no trail on the PC", { skip }, async () => {
+  await fresh();
+  await copyAll(cloud, pc);
+  await cloud.query(`insert into app_config (key, value) values ('duty_place', 'Ward 2'), ('mail_relay_token', 'secret')`);
+  const trail = async () => (await pc.query(`select (select count(*) from audit_changes)::int as c, (select count(*) from audit_log)::int as l`))[0];
+  const before = await trail();
+  await followOnce(cloud, pc);
+  assert.deepEqual(await pc.query(`select key, value from app_config order by key`), [{ key: "duty_place", value: "Ward 2" }]);
+  assert.deepEqual(await trail(), before);
+});
+
+const MICRO = `select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as t from patients order by id`;
+const addOld = () => cloud.query(`insert into patients (data, created_at) values ('{}'::jsonb, '2026-01-02 03:04:05.123456+00')`);
+
+test("a full copy keeps timestamps to the microsecond", { skip }, async () => {
+  await fresh();
+  await addOld();
+  await copyAll(cloud, pc);
+  await same(MICRO);
+  assert.match((await pc.query(MICRO))[0].t, /\.123456$/);
+});
+
+test("a followed record keeps timestamps to the microsecond", { skip }, async () => {
+  await fresh();
+  await copyAll(cloud, pc);
+  await addOld();
+  await followOnce(cloud, pc);
+  await same(MICRO);
+});
+
+test("a record gone from the cloud by the time it is read is removed from the PC", { skip }, async () => {
+  await fresh();
+  const id = await addPatient("A");
+  await copyAll(cloud, pc);
+  await cloud.query(`update patients set data = data || '{"name":"A2"}'::jsonb where id = $1`, [id]);
+  const racing: Db = {
+    query: async (t, p) => {
+      const rows = await cloud.query(t, p);
+      if (/from audit_changes where chain_pos >/.test(t)) await cloud.query(`delete from patients where id = $1`, [id]); // deleted after its change line was read
+      return rows;
+    },
+    transaction: (qs) => cloud.transaction(qs),
+  };
+  await followOnce(racing, pc);
+  assert.equal((await pc.query(`select count(*)::int as n from patients`))[0].n, 0);
+  await followOnce(cloud, pc); // the next cycle reads the delete line and has nothing more to do
+  assert.equal((await pc.query(`select count(*)::int as n from patients`))[0].n, 0);
+});
+
+test("with no copy yet, the full copy has to come first", { skip }, async () => {
+  await fresh();
+  await assert.rejects(followOnce(cloud, pc), /full copy first/);
+});
+
+test("check-in people, phones and codes are copied whole, and a person's removal takes their codes", { skip }, async () => {
+  await fresh();
+  await copyAll(cloud, pc);
+  await cloud.query(`insert into duty_people (id, staff_no, name, area) values (1, 'S1', 'Wanjiru', 'Ward 1'), (2, 'S2', 'Otieno', 'Lab')`);
+  await cloud.query(`insert into duty_devices (person_id, token_hash) values (1, 'h1')`);
+  await cloud.query(`insert into duty_codes (person_id, code_hash, expires_at) values (2, 'c2', now() + interval '1 day')`);
+  await followOnce(cloud, pc);
+  for (const t of ["duty_people", "duty_devices", "duty_codes"]) await same(`select * from ${t} order by id`);
+  await cloud.query(`delete from duty_people where id = 2`);
+  await followOnce(cloud, pc);
+  await same(`select id from duty_people order by id`);
+  assert.equal((await pc.query(`select count(*)::int as n from duty_codes`))[0].n, 0);
 });

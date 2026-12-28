@@ -25,10 +25,24 @@ export async function copyTables(cloud: Db): Promise<string[]> {
   return ok ? [...names, "app_config"] : names;
 }
 
+/**
+ * Reads rows as Postgres writes them in JSON. A row read the usual way carries timestamps as JavaScript dates, which cut
+ * them to milliseconds, and the nightly check compares whole rows. Postgres keeps the microseconds when it writes them as text.
+ */
+export const readRows = async (db: Db, select: string, params: unknown[] = []): Promise<Record<string, any>[]> =>
+  (await db.query(`select to_jsonb(r) as j from (${select}) r`, params)).map((x) => x.j);
+
+/** Says "these rows are being put back", so nothing is recorded as a new change. It lasts for one transaction. */
+export const bulkLoadStatement = (): Statement => ({ text: `select set_config('app.bulk_load', 'on', true)`, params: [] });
+
+/** The insert a restore uses. The rows keep the ids they have in the cloud. */
+export const insertRowsStatement = (table: string, rows: unknown[]): Statement => ({
+  text: `insert into "${table}" select * from jsonb_populate_recordset(null::"${table}", $1::jsonb)`,
+  params: [JSON.stringify(rows)],
+});
+
 /** Replaces the check-in keys of app_config with the cloud's rows. Keys the PC keeps for itself are left alone. */
 export const replaceAppConfig = (rows: unknown[]): Statement[] => [
   { text: `delete from app_config where key like '${APP_CONFIG_LIKE}'`, params: [] },
-  ...(rows.length
-    ? [{ text: `insert into app_config select * from jsonb_populate_recordset(null::app_config, $1::jsonb)`, params: [JSON.stringify(rows)] }]
-    : []),
+  ...(rows.length ? [insertRowsStatement("app_config", rows)] : []),
 ];

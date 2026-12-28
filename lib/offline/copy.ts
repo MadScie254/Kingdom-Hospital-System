@@ -1,7 +1,7 @@
 import { backupSelect } from "../server/backup-tables";
 import { restorePlan, type Statement } from "../server/restore-plan";
 import { setStateStatement } from "./state";
-import { APP_CONFIG_SELECT, copyTables, replaceAppConfig } from "./tables";
+import { APP_CONFIG_SELECT, copyTables, readRows, replaceAppConfig } from "./tables";
 import type { Db } from "./types";
 
 /**
@@ -15,7 +15,7 @@ export async function copyAll(cloud: Db, local: Db): Promise<{ tables: number; r
   let appConfig: unknown[] = [];
   let rows = 0;
   for (const name of names) {
-    const read = await cloud.query(name === "app_config" ? APP_CONFIG_SELECT : backupSelect(name));
+    const read = await readRows(cloud, name === "app_config" ? APP_CONFIG_SELECT : backupSelect(name));
     rows += read.length;
     if (name === "app_config") appConfig = read;
     else tables.set(name, read);

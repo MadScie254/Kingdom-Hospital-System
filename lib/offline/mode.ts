@@ -41,3 +41,23 @@ export function bannerText(s: Pick<Status, "mode" | "copiedAt" | "returned" | "t
   const changes = `${r.applied} change${r.applied === 1 ? "" : "s"}`;
   return `${FOLLOW_NOTE} Offline work was sent to the web app at ${nairobiTime(r.at)}: ${changes}${s.toCheck ? `, ${s.toCheck} to check` : ""}.`;
 }
+
+const EXHAUSTED: Record<string, string> = {
+  patient_mrn_seq: "The patient numbers kept on this PC have run out, so no new patient can be registered until the internet is back. Other work can go on.",
+  invoice_no_seq: "The invoice numbers kept on this PC have run out, so no new invoice can be made until the internet is back. Other work can go on.",
+  cashup_no_seq: "The cash-up numbers kept on this PC have run out, so no cash-up can be closed until the internet is back. Other work can go on.",
+};
+
+/**
+ * The plain-words note for a database error that says one of the PC's reserved blocks of numbers is used up (SQLSTATE 2200H, "reached maximum
+ * value of sequence ..."), or null for any other error. The cloud driver wraps the database's error in its own, so both are looked at.
+ */
+export function exhaustedNote(e: unknown): string | null {
+  const x = e as { code?: unknown; message?: unknown; sourceError?: { code?: unknown; message?: unknown } } | null;
+  for (const err of [x, x?.sourceError]) {
+    if (!err || err.code !== "2200H" || typeof err.message !== "string") continue;
+    const name = /sequence "([a-z_]+)"/.exec(err.message)?.[1];
+    if (name && Object.hasOwn(EXHAUSTED, name)) return EXHAUSTED[name];
+  }
+  return null;
+}

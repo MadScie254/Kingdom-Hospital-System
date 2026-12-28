@@ -10,7 +10,7 @@ import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
 import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
 import { guardWrite, refusal, writeBlocked } from "../lib/offline/guard";
-import { bannerText, FOLLOW_NOTE, nairobiTime, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { bannerText, exhaustedNote, FOLLOW_NOTE, nairobiTime, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
 import { decide, OFFLINE_AFTER_MS, probeDb, probeWeb, unreachable } from "../lib/offline/probe";
 import { redact } from "../lib/offline/redact";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
@@ -346,4 +346,16 @@ test("only an administrator opens the offline page, and the menu shows it only o
   assert.equal(canOpen("admin", "/offline"), true);
   for (const role of ["accounts", "doctor", "nurse", "reception", "pharmacy"] as const) assert.equal(canOpen(role, "/offline"), false, role);
   assert.equal(visibleNav("admin").flatMap((g) => g.items).some((i) => i.href === "/offline"), false); // this test runs as the web build
+});
+
+test("a used-up block of numbers is explained in plain words, and nothing else is taken for one", () => {
+  const out = (seq: string, code = "2200H") => ({ code, message: `nextval: reached maximum value of sequence "${seq}" (100499)` });
+  assert.equal(exhaustedNote(out("patient_mrn_seq")), "The patient numbers kept on this PC have run out, so no new patient can be registered until the internet is back. Other work can go on.");
+  assert.equal(exhaustedNote(out("invoice_no_seq")), "The invoice numbers kept on this PC have run out, so no new invoice can be made until the internet is back. Other work can go on.");
+  assert.equal(exhaustedNote(out("cashup_no_seq")), "The cash-up numbers kept on this PC have run out, so no cash-up can be closed until the internet is back. Other work can go on.");
+  assert.equal(exhaustedNote({ sourceError: out("patient_mrn_seq") }), exhaustedNote(out("patient_mrn_seq"))); // the cloud driver wraps the database's error
+  assert.equal(exhaustedNote(out("another_seq")), null);
+  assert.equal(exhaustedNote(out("patient_mrn_seq", "23505")), null);
+  assert.equal(exhaustedNote(null), null);
+  assert.equal(exhaustedNote(new Error("patient_mrn_seq")), null);
 });

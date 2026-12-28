@@ -34,6 +34,11 @@ export function handle<C = any>(fn: (req: Request, ctx: C) => Promise<Response>)
       if (code === "23505") return fail(409, "That record already exists or conflicts with another record.");
       if (code === "22012") return fail(401, "Your access has changed. Sign in again.");
       if (code === "23514") return fail(409, "Not enough stock for that quantity.");
+      if (process.env.NEXT_PUBLIC_KH_OFFLINE_PC === "1") {
+        // the hospital PC only; written out so the bundler drops it, and the note with it, from the web build
+        const note = (require("../offline/mode") as typeof import("../offline/mode")).exhaustedNote(e);
+        if (note) return fail(409, note);
+      }
       console.error("api error", e?.message || e);
       return fail(500, "The server could not complete that. Try again.");
     }

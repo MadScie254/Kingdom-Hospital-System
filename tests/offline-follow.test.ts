@@ -6,9 +6,10 @@ import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { catchUp, followOnce } from "../lib/offline/follow";
 import { currentMode } from "../lib/offline/guard";
-import { RETURNING_NOTE } from "../lib/offline/mode";
+import { exhaustedNote, RETURNING_NOTE } from "../lib/offline/mode";
 import { getState, isModeChanged, setState, setStateStatement } from "../lib/offline/state";
 import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
+import { takeOver } from "../lib/offline/switch";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
 import type { Db } from "../lib/offline/types";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
@@ -513,4 +514,27 @@ test("catching up with nothing to do says so, and with no copy yet copies everyt
   said.length = 0;
   await catchUp(cloud, pc, (l) => said.push(l));
   assert.deepEqual(said, [`follow: 0 changes, 0 tables, cloud position ${await getState(pc, "followed_pos")}`]);
+});
+
+test("when the numbers kept on the PC run out, the third patient gets a plain 409 and the PC goes on", { skip }, async () => {
+  await fresh();
+  await takeOver(pc, "auto");
+  // a block of two patient numbers, applied the way the top-up applies one
+  await pc.query(`alter sequence "patient_mrn_seq" start with 100300 minvalue 100300 maxvalue 100301 restart with 100300`);
+  await asPc(async () => {
+    assert.equal(await currentMode(0), "offline");
+    const register = () => handle(async () => { await pc.query(`select nextval('patient_mrn_seq')`); return ok({ done: true }); })(new Request("https://h.example/api/records/patients", { method: "POST" }), {});
+    assert.equal((await register()).status, 200);
+    assert.equal((await register()).status, 200);
+    const third = await register();
+    assert.equal(third.status, 409);
+    assert.deepEqual(await third.json(), { error: exhaustedNote({ code: "2200H", message: 'sequence "patient_mrn_seq"' }) });
+    const other = await handle(async () => ok({ other: true }))(new Request("https://h.example/api/records/visits", { method: "POST" }), {});
+    assert.equal(other.status, 200); // other work goes on
+  });
+});
+
+test("the web app's handle does not turn a used-up sequence into a note", async () => {
+  const res = await handle(async () => { throw Object.assign(new Error('nextval: reached maximum value of sequence "patient_mrn_seq" (9)'), { code: "2200H" }); })(new Request("https://h.example/api/records/patients", { method: "POST" }), {});
+  assert.equal(res.status, 500);
 });

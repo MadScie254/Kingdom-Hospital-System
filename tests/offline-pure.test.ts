@@ -7,8 +7,8 @@ import { POST as hie } from "../app/api/hie/[action]/route";
 import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
 import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
-import { guardWrite, writeBlocked } from "../lib/offline/guard";
-import { FOLLOW_NOTE, offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { guardWrite, refusal, writeBlocked } from "../lib/offline/guard";
+import { FOLLOW_NOTE, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
 import { redact } from "../lib/offline/redact";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
 import { checkDue, nextDelayMs } from "../lib/offline/schedule";
@@ -102,6 +102,41 @@ test("writes are refused while following, except sign in and out", () => {
   assert.equal(writeBlocked("POST", "/api/records/patients", "following", false), false);
 });
 
+test("an offline PC refuses only what cannot be sent back, and says to use the web app", () => {
+  assert.equal(ONLINE_ONLY_NOTE, "This needs the internet. Use the online hospital system (the web app).");
+  assert.equal(refusal("POST", "/api/records/patients", "offline", true), null);
+  assert.equal(refusal("POST", "/api/actions/anything", "offline", true), null);
+  assert.equal(refusal("POST", "/api/users", "offline", true), ONLINE_ONLY_NOTE);
+  assert.equal(refusal("PATCH", "/api/users/5", "offline", true), ONLINE_ONLY_NOTE);
+  assert.equal(refusal("POST", "/api/mail/test", "offline", true), ONLINE_ONLY_NOTE);
+  assert.equal(refusal("POST", "/api/me/password", "offline", true), ONLINE_ONLY_NOTE);
+  assert.equal(refusal("POST", "/api/duty/admin", "offline", true), ONLINE_ONLY_NOTE);
+  for (const p of ["/api/forgot", "/api/reset", "/api/mail", "/api/signup", "/api/duty/phone"]) assert.equal(refusal("POST", p, "offline", true), ONLINE_ONLY_NOTE, p);
+  assert.equal(refusal("POST", "/api/usersx", "offline", true), null); // a prefix of the name is not the path
+  assert.equal(refusal("POST", "/api/login", "offline", true), null);
+  assert.equal(refusal("GET", "/api/users", "offline", true), null); // reads are never refused
+});
+
+test("a PC that is sending its offline work refuses every write, sign in included, and says to try again", () => {
+  assert.equal(RETURNING_NOTE, "The internet is back. The hospital PC is sending the offline work to the web app. Try again in a minute.");
+  for (const p of ["/api/login", "/api/records/patients", "/api/offline/finish", "/api/users"]) assert.equal(refusal("POST", p, "returning", true), RETURNING_NOTE, p);
+  assert.equal(refusal("POST", "/api/hie/eligibility", "returning", true), null); // SHA answers with its own note
+  for (const m of ["GET", "HEAD"]) assert.equal(refusal(m, "/api/records/patients", "returning", true), null);
+});
+
+test("while following the PC also lets an administrator set up its entrance screen and use its own switch", () => {
+  assert.equal(refusal("POST", "/api/duty/screen", "following", true), null);
+  assert.equal(refusal("POST", "/api/offline/start", "following", true), null);
+  assert.equal(refusal("POST", "/api/records/patients", "following", true), FOLLOW_NOTE);
+  assert.equal(refusal("POST", "/api/users", "following", true), FOLLOW_NOTE);
+});
+
+test("the web app is never refused, in any mode", () => {
+  for (const mode of ["following", "offline", "returning"] as const) {
+    for (const p of ["/api/records/patients", "/api/users", "/api/login", "/api/offline/finish"]) assert.equal(refusal("POST", p, mode, false), null, `${mode} ${p}`);
+  }
+});
+
 test("a refused write answers 409 with the note, and the web app is never refused", async () => {
   const post = () => new Request("https://h.example/api/records/patients", { method: "POST" });
   flag("1");
@@ -112,12 +147,18 @@ test("a refused write answers 409 with the note, and the web app is never refuse
   assert.equal(await guardWrite(post(), async () => "following"), null);
 });
 
-test("the mode is asked only for a write that could be refused, and an offline PC lets writes through", async () => {
+test("the mode is asked for every write except SHA's, and an offline PC lets most writes through", async () => {
   flag("1");
   const never = async () => { throw new Error("the mode was asked"); };
   assert.equal(await guardWrite(new Request("https://h.example/api/data", { method: "GET" }), never), null);
-  assert.equal(await guardWrite(new Request("https://h.example/api/login", { method: "POST" }), never), null);
+  assert.equal(await guardWrite(new Request("https://h.example/api/hie/eligibility", { method: "POST" }), never), null);
+  assert.equal(await guardWrite(new Request("https://h.example/api/login", { method: "POST" }), async () => "following"), null);
   assert.equal(await guardWrite(new Request("https://h.example/api/records/patients", { method: "POST" }), async () => "offline"), null);
+  const sending = await guardWrite(new Request("https://h.example/api/login", { method: "POST" }), async () => "returning");
+  assert.equal(sending?.status, 409);
+  assert.deepEqual(await sending?.json(), { error: RETURNING_NOTE });
+  const online = await guardWrite(new Request("https://h.example/api/users", { method: "POST" }), async () => "offline");
+  assert.deepEqual(await online?.json(), { error: ONLINE_ONLY_NOTE });
 });
 
 test("the banner shows on the PC only", () => {

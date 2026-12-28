@@ -5,6 +5,7 @@ import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { catchUp, followOnce } from "../lib/offline/follow";
 import { currentMode } from "../lib/offline/guard";
+import { RETURNING_NOTE } from "../lib/offline/mode";
 import { getState, setState } from "../lib/offline/state";
 import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
@@ -371,6 +372,19 @@ test("handle refuses a write on the PC and does not run it", { skip }, async () 
   });
 });
 
+test("handle refuses every write, sign in included, while the PC is sending its offline work", { skip }, async () => {
+  await fresh();
+  await setState(pc, "mode", "returning");
+  await asPc(async () => {
+    assert.equal(await currentMode(0), "returning"); // the app keeps the mode for five seconds: read it afresh
+    let ran = false;
+    const res = await handle(async () => { ran = true; return ok({}); })(new Request("https://h.example/api/login", { method: "POST" }), {});
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: RETURNING_NOTE });
+    assert.equal(ran, false);
+  });
+});
+
 test("the PC mode comes from offline_state, is cached for five seconds, and falls back to following", { skip }, async () => {
   await fresh();
   await asPc(async () => {
@@ -378,6 +392,10 @@ test("the PC mode comes from offline_state, is cached for five seconds, and fall
     await setState(pc, "mode", "offline");
     assert.equal(await currentMode(), "following"); // still the answer from a moment ago
     assert.equal(await currentMode(0), "offline");
+    await setState(pc, "mode", "returning");
+    assert.equal(await currentMode(0), "returning");
+    await setState(pc, "mode", "following");
+    assert.equal(await currentMode(0), "following");
     await setState(pc, "mode", "nonsense");
     assert.equal(await currentMode(0), "following");
     await setState(pc, "mode", "offline");

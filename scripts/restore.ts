@@ -3,7 +3,7 @@
    Usage: npx tsx scripts/restore.ts 2026-11-15         shows what the backup holds
           npx tsx scripts/restore.ts 2026-11-15 --yes   replaces the records with it
    The audit trail is never emptied: lines the database is missing are added back, lines it has are left alone. */
-import { neon } from "@neondatabase/serverless";
+import { connect } from "./connect";
 import { restorePlan, trailPlan, type Statement } from "../lib/server/restore-plan";
 import { FIRST_LINE, HEAD_LINE, TRAIL_TABLES, chainOf, linesToLoad, type TrailTable } from "../lib/server/trail-archive";
 
@@ -44,7 +44,7 @@ async function main() {
   console.log(`Backup ${day}: ` + records.map(([t, r]) => `${t} ${r.length}`).join(", "));
 
   // The audit trail has its own copy, under trail/<first line of that trail>/. Use the database's own; for an empty one, the longest.
-  const sql = neon(url!);
+  const sql = connect(url!);
   const [first] = await sql.query(FIRST_LINE);
   const trailKeys = (await listKeys("trail/")).filter((k) => k.endsWith(".json"));
   const lastPiece = (chain: string) => trailKeys.filter((k) => k.startsWith(`trail/${chain}/audit_log/`)).sort().at(-1)?.split("/")[3] ?? "";

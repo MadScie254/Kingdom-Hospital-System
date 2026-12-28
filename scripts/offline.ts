@@ -5,12 +5,17 @@
  *   follow [--once]  keeps copying what changed (every 15 minutes by day, every 2 hours by night), takes blocks of numbers
  *                    when they run low, and checks every night; --once runs a single cycle and stops
  *   check            catches up, then compares every record table with the cloud's and copies again what differs
+ *   push-file <file> sends a saved file of offline work (offline-changes-*.json) to the web app's database, for the day the PC is dead.
+ *                    It reads CLOUD_DATABASE_URL only and never touches a PC database. Run it once per file: a second run changes
+ *                    no record again but adds its own lines to the audit trail. What could not go in as it was is written to <file>.to-check.json
  * CLOUD_DATABASE_URL is the web app's database and is only read, except for the blocks of numbers. LOCAL_DATABASE_URL is the PC's own.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { copyAll } from "../lib/offline/copy";
 import { checkTables } from "../lib/offline/check";
+import { readChangeFile } from "../lib/offline/file";
 import { catchUp } from "../lib/offline/follow";
+import { pushChanges, type Clash } from "../lib/offline/push";
 import { redact } from "../lib/offline/redact";
 import { reserveIfNeeded } from "../lib/offline/reserve";
 import { checkDue, nextDelayMs } from "../lib/offline/schedule";
@@ -133,7 +138,28 @@ async function check() {
   }
 }
 
-const tasks: Record<string, () => Promise<void>> = { setup, copy, follow, check };
+/** For the day the PC is dead: sends a saved file of offline work to the web app's database. */
+async function pushFile() {
+  const path = process.argv[3];
+  if (!path) fail("Give the file: push-file <file>");
+  const cloudUrl = process.env.CLOUD_DATABASE_URL;
+  if (!cloudUrl) fail("Set CLOUD_DATABASE_URL first.");
+  const set = await readChangeFile(path!);
+  const cloud = connect(cloudUrl!);
+  const clashes: Clash[] = [];
+  try {
+    const done = await pushChanges(cloud as Db, set, { review: async (items) => { clashes.push(...items); } });
+    console.log(`applied ${done.applied}, already there ${done.same}, to check ${clashes.length}`);
+    if (clashes.length) {
+      writeFileSync(`${path}.to-check.json`, JSON.stringify(clashes, null, 2), { mode: 0o600 });
+      console.log(`The ${clashes.length} changes to check are in ${path}.to-check.json`);
+    }
+  } finally {
+    await cloud.end();
+  }
+}
+
+const tasks: Record<string, () => Promise<void>> = { setup, copy, follow, check, "push-file": pushFile };
 const [cmd = ""] = process.argv.slice(2);
 if (!tasks[cmd]) fail("Use one of: " + Object.keys(tasks).join(", "));
 tasks[cmd]().catch((e) => fail(redact(e?.message || String(e), [process.env.CLOUD_DATABASE_URL || "", process.env.LOCAL_DATABASE_URL || ""])));

@@ -208,9 +208,10 @@ test("applying the PC tables twice is harmless", async () => { await reset(pc, [
 - Consumes: `backupTables`, `backupSelect`, `HIE_BACKUP_TABLES` (`lib/server/backup-tables.ts`), `restorePlan` and `Statement` (`lib/server/restore-plan.ts`), `TABLE` (`lib/collections.ts`, collection name to table name, for example `labOrders` to `lab_orders`), `setStateStatement`, `Db`.
 - Produces:
 ```ts
-export const WHOLE_TABLES: readonly string[];                      // duty_people, duty_devices, duty_codes, duty_screens, app_config: copied whole on every cycle
+export const WHOLE_TABLES: readonly string[];                      // duty_people, duty_devices, duty_codes, duty_screens, app_config: copied whole on every cycle; app_config only for keys like 'duty\_%' (the mail relay token and alert addresses stay in the cloud)
 export const tableOfCollection = (collection: string): string | undefined;  // "app_users" is itself; a name found in TABLE maps to its table; anything else is undefined
 export async function copyTables(cloud: Db): Promise<string[]>;     // backupTables(cloud.query) without the HIE tables, plus app_config when it exists
+export const replaceAppConfig: (rows: unknown[]) => Statement[];     // app_config has no id column, so restorePlan cannot take it: delete the duty_ keys and insert the cloud's
 export async function copyAll(cloud: Db, local: Db): Promise<{ tables: number; rows: number; pos: number }>;
 ```
 

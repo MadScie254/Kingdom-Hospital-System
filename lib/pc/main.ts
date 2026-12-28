@@ -3,12 +3,15 @@
  * It is bundled with esbuild into installer/stage/pc/pc.cjs. Commands are added by the tasks that need them.
  */
 import { resolve, win32 } from "node:path";
+import { InstallError, runInstall } from "./install";
 import { ConfigError, runEngineLauncher, startApp } from "./launch";
-import { type PcPaths, pcPaths } from "./paths";
+import { type PcPaths, hostFlavor, pcPaths } from "./paths";
+import { realRunner } from "./runner";
 
 export const USAGE = `Kingdom Hospital PC tool
 
 Commands:
+  install   set up this PC: folders, database, services, firewall (the installer runs this; needs --version <number>)
   app       run the app and the setup page (the app service runs this)
   engine    run the offline engine (the engine service runs this)
   --help    show this text
@@ -58,6 +61,18 @@ export function resolvePaths(args: Args): PcPaths {
 type Command = (paths: PcPaths, args: Args) => Promise<number | undefined>;
 
 const COMMANDS: Record<string, Command> = {
+  install: async (paths, args) => {
+    const version = args.values.version;
+    if (!version) throw new ConfigError("Give the version of this installer with --version <number>.");
+    try {
+      await runInstall({ programDir: paths.program, dataDir: paths.data, version, flavor: hostFlavor, runner: realRunner(), log: (line) => console.log(line) });
+      return 0;
+    } catch (e) {
+      if (!(e instanceof InstallError)) throw e;
+      console.error(`Setup stopped at "${e.step}": ${e.message}`);
+      return 1;
+    }
+  },
   app: async (paths) => {
     await startApp(paths);
     return undefined;

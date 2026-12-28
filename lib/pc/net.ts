@@ -1,3 +1,4 @@
+import net from "node:net";
 import os from "node:os";
 
 /** What this PC is called and which IPv4 addresses other computers in the hospital can use to reach it. */
@@ -24,4 +25,13 @@ export function addresses(io: { hostname?: () => string; interfaces?: () => Node
 export function guideAddresses(machine: Machine, port: number): string[] {
   const suffix = port === 80 ? "" : `:${port}`;
   return [...machine.ipv4, ...(machine.computerName ? [machine.computerName] : [])].map((host) => `http://${host}${suffix}`);
+}
+
+/** True when nothing on this PC is listening on the port (on any address). A program that holds it, or a rule that forbids it, makes it false. */
+export function portFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen({ port, host: "0.0.0.0" }, () => server.close(() => resolve(true)));
+  });
 }

@@ -62,7 +62,24 @@ export type InstallInfo = { version: string; port: number; internalPort: number;
 
 const isPort = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 65535;
 
-/** Null when there is no install yet. A file that is there but not valid is an error: guessing new ports could split the app from its database. */
+/** The text of install.json for these ports. Holds no secret. */
+export const serializeInstallInfo = (info: InstallInfo): string => JSON.stringify(info, null, 2) + "\n";
+
+/** A file that is there but not valid is an error: guessing new ports could split the app from its database. */
+export function parseInstallInfo(text: string, file: string): InstallInfo {
+  let v: Partial<InstallInfo>;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    v = {};
+  }
+  if (typeof v.version !== "string" || !v.version || !isPort(v.port) || !isPort(v.internalPort) || !isPort(v.pgPort)) {
+    throw new Error(`${file} is damaged. Run the installer again, or ask for help with the diagnostics file.`);
+  }
+  return { version: v.version, port: v.port, internalPort: v.internalPort, pgPort: v.pgPort };
+}
+
+/** Null when there is no install yet. */
 export async function readInstallInfo(paths: PcPaths): Promise<InstallInfo | null> {
   let text: string;
   try {
@@ -71,18 +88,9 @@ export async function readInstallInfo(paths: PcPaths): Promise<InstallInfo | nul
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  let v: Partial<InstallInfo>;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    v = {};
-  }
-  if (typeof v.version !== "string" || !v.version || !isPort(v.port) || !isPort(v.internalPort) || !isPort(v.pgPort)) {
-    throw new Error(`${paths.installFile} is damaged. Run the installer again, or ask for help with the diagnostics file.`);
-  }
-  return { version: v.version, port: v.port, internalPort: v.internalPort, pgPort: v.pgPort };
+  return parseInstallInfo(text, paths.installFile);
 }
 
 export async function writeInstallInfo(paths: PcPaths, info: InstallInfo): Promise<void> {
-  await writeAtomic(paths.installFile, JSON.stringify(info, null, 2) + "\n", 0o644);
+  await writeAtomic(paths.installFile, serializeInstallInfo(info), 0o644);
 }

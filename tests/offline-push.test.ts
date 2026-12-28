@@ -204,12 +204,15 @@ test("a cut connection stops the push, and the next call carries on where the la
     },
   };
   const marks: number[] = [];
-  const mark = async (n: number) => { marks.push(n); };
+  const sofar: { applied: number; same: number; clashes: number }[] = [];
+  const mark = async (n: number, counts: { applied: number; same: number; clashes: number }) => { marks.push(n); sofar.push({ ...counts }); };
   await assert.rejects(pushChanges(flaky, set, collect().sink, { batchSize: 1, mark }), /fetch failed/);
   assert.deepEqual(marks, [1]);
   assert.equal((await cloud.query(`select count(*)::int as n from patients`))[0].n, 1);
   const rest = await pushChanges(flaky, set, collect().sink, { batchSize: 1, resume: 1, mark });
   assert.deepEqual(marks, [1, 2, 3, 4]); // three record batches, then the trail
+  assert.deepEqual(sofar.at(-1), { applied: rest.applied, same: rest.same, clashes: rest.clashes }); // the count so far of this call comes with every mark
+  assert.ok(sofar[2].applied >= sofar[1].applied && sofar[2].applied === sofar[3].applied);
   assert.equal(rest.batches, 3);
   const mine = async (db: PgSql) => (await db.query(`select id, data from patients order by id`)).map((r) => JSON.stringify(r));
   assert.deepEqual(await mine(cloud), await mine(pc)); // the cloud holds exactly what a clean run leaves, each record once

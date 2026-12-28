@@ -4,6 +4,10 @@
  *   copy             copies the whole cloud database onto the PC, then takes blocks of numbers
  *   follow [--once]  keeps copying what changed (every 15 minutes by day, every 2 hours by night), takes blocks of numbers
  *                    when they run low, and checks every night; --once runs a single cycle and stops
+ *   run [--once]     the engine for the offline system: looks at the web app every 30 seconds, follows it, takes over when it is gone,
+ *                    saves the offline work every hour and sends it back when the web app returns. Also KH_ONLINE_URL (the web app's
+ *                    address) and KH_OFFLINE_DIR (the folder for the hourly file, default ./offline-changes); the second folder is set
+ *                    on the administration page. It replaces `follow`, which does only the following.
  *   check            catches up, then compares every record table with the cloud's and copies again what differs
  *   push-file <file> sends a saved file of offline work (offline-changes-*.json) to the web app's database, for the day the PC is dead.
  *                    It reads CLOUD_DATABASE_URL only and never touches a PC database. Run it once per file: a second run changes
@@ -11,15 +15,16 @@
  * CLOUD_DATABASE_URL is the web app's database and is only read, except for the blocks of numbers. LOCAL_DATABASE_URL is the PC's own.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { copyAll } from "../lib/offline/copy";
-import { checkTables } from "../lib/offline/check";
+import { cycle, fullCopy, nightlyCheck, newMemory, numbers, tick, type EngineIO } from "../lib/offline/engine";
 import { readChangeFile } from "../lib/offline/file";
 import { catchUp } from "../lib/offline/follow";
+import { ONLINE_URL } from "../lib/offline/mode";
+import { PROBE_EVERY_MS, probeDb, probeWeb } from "../lib/offline/probe";
 import { pushChanges, type Clash } from "../lib/offline/push";
 import { redact } from "../lib/offline/redact";
-import { reserveIfNeeded } from "../lib/offline/reserve";
-import { checkDue, nextDelayMs } from "../lib/offline/schedule";
-import { getState, setState } from "../lib/offline/state";
+import { nextDelayMs } from "../lib/offline/schedule";
+import { getState } from "../lib/offline/state";
+import { KEYS } from "../lib/offline/switch";
 import type { Db } from "../lib/offline/types";
 import { connect, isLocalUrl, sameDatabase } from "./connect";
 import { split } from "./split-sql";
@@ -67,39 +72,14 @@ async function setup() {
   }
 }
 
-const fullCopy = async (cloud: Db, local: Db) => {
-  const c = await copyAll(cloud, local);
-  line(`copy: ${c.tables} tables, ${c.rows} rows, cloud position ${c.pos}`);
-};
-
-async function numbers(cloud: Db, local: Db) {
-  for (const b of await reserveIfNeeded(cloud, local)) line(`numbers: ${b.seq} from ${b.first} to ${b.last}`);
-}
-
-async function nightlyCheck(cloud: Db, local: Db) {
-  const again = await checkTables(cloud, local);
-  await setState(local, "checked_at", new Date().toISOString());
-  line(again.length ? `check: copied again ${again.join(", ")}` : "check: nothing differs");
-}
-
 async function copy() {
   const { cloud, local, end } = open();
   try {
-    await fullCopy(cloud, local);
-    await numbers(cloud, local);
+    await fullCopy(cloud, local, line);
+    await numbers(cloud, local, line);
   } finally {
     await end();
   }
-}
-
-/** One cycle. A step that fails is logged and the next steps still get their turn, except that a cloud that cannot be read ends the cycle. */
-async function cycle(cloud: Db, local: Db, secrets: string[]) {
-  try { await catchUp(cloud, local, line); } catch (e) { return line(`follow: could not copy, will try again later (${why(e, secrets)})`); }
-  try { await numbers(cloud, local); } catch (e) { line(`numbers: could not take a block (${why(e, secrets)})`); }
-  try {
-    const last = await getState(local, "checked_at");
-    if (checkDue(new Date(), last ? new Date(last) : null)) await nightlyCheck(cloud, local);
-  } catch (e) { line(`check: could not run (${why(e, secrets)})`); }
 }
 
 async function follow() {
@@ -113,7 +93,7 @@ async function follow() {
   try {
     line(once ? "follow: one cycle" : "follow: started, stop with Ctrl+C");
     while (!stopping) {
-      await cycle(cloud, local, secrets);
+      await cycle(cloud, local, line, secrets);
       if (once || stopping) break;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, nextDelayMs(new Date()));
@@ -132,8 +112,53 @@ async function check() {
   const { cloud, local, secrets, end } = open();
   try {
     try { await catchUp(cloud, local, line); } catch (e) { return fail(`The copy could not catch up before the check: ${why(e, secrets)}`); }
-    await nightlyCheck(cloud, local);
+    await nightlyCheck(cloud, local, line);
   } finally {
+    await end();
+  }
+}
+
+/** The engine: looks at the web app every 30 seconds, follows it, takes over when it is gone, saves the offline work and sends it back. */
+async function run() {
+  const once = process.argv.includes("--once");
+  const { cloud, local, secrets, end } = open();
+  const webUrl = process.env.KH_ONLINE_URL || ONLINE_URL;
+  const every = Number(process.env.KH_PROBE_EVERY_MS) > 0 ? Number(process.env.KH_PROBE_EVERY_MS) : PROBE_EVERY_MS;
+  const silent = process.env.KH_OFFLINE_AFTER_MS;
+  let stopping = false;
+  let wake = () => {};
+  const stop = () => { stopping = true; wake(); };
+  const nap = (ms: number) => new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    wake = () => { clearTimeout(timer); resolve(); };
+  });
+  const io: EngineIO = {
+    cloud, local, webUrl, secrets,
+    probeWeb: () => probeWeb(webUrl),
+    probeDb: () => probeDb(cloud),
+    now: () => new Date(),
+    say: line,
+    dirs: async () => {
+      const second = await getState(local, KEYS.copyDir);
+      return [process.env.KH_OFFLINE_DIR || "./offline-changes", ...(second ? [second] : [])];
+    },
+    wait: nap,
+    offlineAfterMs: silent !== undefined && silent !== "" && Number(silent) >= 0 ? Number(silent) : undefined, // tests only
+  };
+  const mem = newMemory();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    line(once ? "run: one look" : "run: started, stop with Ctrl+C");
+    while (!stopping) {
+      try { await tick(io, mem); } catch (e) { line(`run: a look failed, will look again (${why(e, secrets)})`); }
+      if (once || stopping) break;
+      await nap(every);
+    }
+    if (stopping) line("run: stopped");
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
     await end();
   }
 }
@@ -159,7 +184,7 @@ async function pushFile() {
   }
 }
 
-const tasks: Record<string, () => Promise<void>> = { setup, copy, follow, check, "push-file": pushFile };
+const tasks: Record<string, () => Promise<void>> = { setup, copy, follow, check, run, "push-file": pushFile };
 const [cmd = ""] = process.argv.slice(2);
 if (!tasks[cmd]) fail("Use one of: " + Object.keys(tasks).join(", "));
 tasks[cmd]().catch((e) => fail(redact(e?.message || String(e), [process.env.CLOUD_DATABASE_URL || "", process.env.LOCAL_DATABASE_URL || ""])));

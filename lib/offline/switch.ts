@@ -16,6 +16,8 @@ export const KEYS = {
   takeoverLogPos: "takeover_log_pos",
   pushHead: "push_head",
   pushNext: "push_next",
+  pushCounts: "push_counts",
+  returnError: "last_return_error",
   returnedAt: "returned_at",
   lastReturn: "last_return",
   copyDir: "copy_dir",
@@ -91,7 +93,7 @@ export const finishStatements = (summary: { applied: number; same: number; toChe
   setStateStatement(KEYS.mode, "following"),
   {
     text: `delete from offline_state where key = any($1::text[])`,
-    params: [[KEYS.reason, KEYS.since, KEYS.takeoverPos, KEYS.takeoverLogPos, KEYS.pushHead, KEYS.pushNext]],
+    params: [[KEYS.reason, KEYS.since, KEYS.takeoverPos, KEYS.takeoverLogPos, KEYS.pushHead, KEYS.pushNext, KEYS.pushCounts, KEYS.returnError]],
   },
   setStateStatement(KEYS.returnedAt, now.toISOString()),
   setStateStatement(KEYS.lastReturn, JSON.stringify({ ...summary, at: now.toISOString() })),

@@ -34,7 +34,7 @@ export async function getStatus(local: Db): Promise<Status> {
     file: { at: state.get(KEYS.fileAt) ?? null, status: state.get(KEYS.fileStatus) ?? null },
     copyDir: state.get(KEYS.copyDir) ?? null,
     returned,
-    error: state.get(KEYS.error) ?? null,
+    error: state.get(KEYS.returnError) ?? state.get(KEYS.error) ?? null, // a failed return is the one problem that cannot wait
   };
 }
 

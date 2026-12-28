@@ -280,6 +280,10 @@ test("a database that refuses the statement is not a lost connection", async () 
   const gone = { query: () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })) } as unknown as Db;
   assert.equal(await probeDb(gone), false);
   assert.equal(await probeDb({ query: async () => [{ "?column?": 1 }] } as unknown as Db), true);
+  const silent = { query: () => new Promise(() => {}) } as unknown as Db; // a connection that is cut without an error
+  const t0 = Date.now();
+  assert.equal(await probeDb(silent, 50), false);
+  assert.ok(Date.now() - t0 < 2000);
 });
 
 const serve = async (handler: (req: IncomingMessage, res: ServerResponse) => void) => {

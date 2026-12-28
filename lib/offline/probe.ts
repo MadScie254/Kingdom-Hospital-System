@@ -46,13 +46,21 @@ export function unreachable(e: unknown, depth = 0): boolean {
   return unreachable(x.cause, depth + 1) || unreachable(x.sourceError, depth + 1);
 }
 
-/** Asks the cloud database for the number 1. True when it answers, false when the connection is lost, null for any other error (not an outage). */
-export async function probeDb(cloud: Db): Promise<boolean | null> {
+/**
+ * Asks the cloud database for the number 1. True when it answers, false when the connection is lost or nothing comes back within `timeoutMs`
+ * (a cut connection can stay silent for minutes, and the engine must not wait behind it), null for any other error (not an outage).
+ */
+export async function probeDb(cloud: Db, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await cloud.query("select 1", []);
-    return true;
+    const silence = new Promise<"silent">((resolve) => { timer = setTimeout(() => resolve("silent"), timeoutMs); });
+    const answer = Promise.resolve(cloud.query("select 1", [])).then(() => "answered" as const);
+    answer.catch(() => {}); // a late failure after the timeout is not news
+    return (await Promise.race([answer, silence])) === "answered";
   } catch (e) {
     return unreachable(e) ? false : null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

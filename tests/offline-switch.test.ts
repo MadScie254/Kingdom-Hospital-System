@@ -95,11 +95,13 @@ test("finishing clears what the outage left and records the return", { skip }, a
   await takeOver(pc, "auto");
   await setState(pc, KEYS.pushNext, "3");
   await setState(pc, KEYS.pushHead, "5:9");
+  await setState(pc, KEYS.pushCounts, "{}");
+  await setState(pc, KEYS.returnError, "The web app could not be reached.");
   await setState(pc, "mode", "returning");
   const done = finishStatements({ applied: 4, same: 1, toCheck: 2 }, new Date("2026-12-28T12:00:00Z"));
   await pc.transaction(done.map((s) => pc.query(s.text, s.params)));
   assert.equal(await getState(pc, "mode"), "following");
-  for (const key of [KEYS.reason, KEYS.since, KEYS.takeoverPos, KEYS.takeoverLogPos, KEYS.pushHead, KEYS.pushNext]) assert.equal(await getState(pc, key), null, key);
+  for (const key of [KEYS.reason, KEYS.since, KEYS.takeoverPos, KEYS.takeoverLogPos, KEYS.pushHead, KEYS.pushNext, KEYS.pushCounts, KEYS.returnError]) assert.equal(await getState(pc, key), null, key);
   assert.equal(await getState(pc, KEYS.returnedAt), "2026-12-28T12:00:00.000Z");
   assert.deepEqual(JSON.parse((await getState(pc, KEYS.lastReturn))!), { applied: 4, same: 1, toCheck: 2, at: "2026-12-28T12:00:00.000Z" });
 });
@@ -210,6 +212,9 @@ test("the status tells the mode, the time of the copy, the numbers left and what
   assert.deepEqual(s.numbers[0], { label: "Patient numbers", left: 199 });
   assert.deepEqual(s.file, { at: "2026-12-28T11:30:00.000Z", status: "saved" });
   assert.equal(s.error, "The web app could not be reached.");
+  await setState(pc, KEYS.returnError, "Sending the offline work failed: the connection was cut.");
+  assert.equal((await getStatus(pc)).error, "Sending the offline work failed: the connection was cut."); // the return's problem is the one to show
+  await pc.query(`delete from offline_state where key = $1`, [KEYS.returnError]);
   await setCopyDir(pc, "");
   assert.equal((await getStatus(pc)).copyDir, null);
   const done = finishStatements({ applied: 4, same: 1, toCheck: 2 }, new Date("2026-12-28T12:00:00Z"));

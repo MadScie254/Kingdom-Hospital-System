@@ -206,14 +206,14 @@ const chunks = <T>(list: T[], size: number): T[][] => {
 
 /**
  * Sends the offline work to the cloud: the record batches first, then the PC's own trail in pieces. Batch numbers run through both. It starts at
- * `resume` and calls `mark(i + 1)` after batch `i` has committed and its clashes have reached the sink, so a restart carries on from the mark.
- * Counts are for the batches this call ran.
+ * `resume` and calls `mark(i + 1, counts)` after batch `i` has committed and its clashes have reached the sink, so a restart carries on from the mark;
+ * `counts` is what this call has done so far. The counts returned are for the batches this call ran.
  */
 export async function pushChanges(
   cloud: Db,
   set: ChangeSet,
   sink: Sink,
-  opts: { batchSize?: number; resume?: number; mark?: (next: number) => Promise<void> } = {},
+  opts: { batchSize?: number; resume?: number; mark?: (next: number, sofar: { applied: number; same: number; clashes: number }) => Promise<void> } = {},
 ): Promise<{ batches: number; applied: number; same: number; clashes: number }> {
   check(set);
   const records = chunks(set.records, Math.max(1, opts.batchSize ?? BATCH));
@@ -232,7 +232,7 @@ export async function pushChanges(
       await sendTrail(cloud, set.pc, pieces[i - records.length], i - records.length + 1, pieces.length);
     }
     sum.batches++;
-    await opts.mark?.(i + 1);
+    await opts.mark?.(i + 1, { applied: sum.applied, same: sum.same, clashes: sum.clashes });
   }
   return sum;
 }

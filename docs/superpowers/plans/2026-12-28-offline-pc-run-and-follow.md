@@ -389,7 +389,7 @@ Each test starts from a clean pair (`reset` both, `copyAll`). The second test re
 - Produces:
 ```ts
 export type PcMode = "following" | "offline";
-export const ALLOWED_WHILE_FOLLOWING: readonly string[];   // "/api/login", "/api/logout"
+export const ALLOWED_WHILE_FOLLOWING: readonly string[];   // "/api/login", "/api/logout" and the prefix "/api/hie/" (SHA answers with its own note in every mode, so the guard leaves it alone)
 export function writeBlocked(method: string, pathname: string, mode: PcMode, pc?: boolean): boolean;   // pc defaults to offlinePc()
 export async function currentMode(): Promise<PcMode>;       // offline_state "mode" through sql(), cached 5 seconds, "following" when unset or unreadable
 export async function guardWrite(req: Request, mode?: () => Promise<PcMode>): Promise<Response | null>;   // a 409 with FOLLOW_NOTE, or null
@@ -404,6 +404,7 @@ test("writes are refused while following, except sign in and out", () => {
   for (const m of ["GET", "HEAD"]) assert.equal(writeBlocked(m, "/api/records/patients", "following", true), false);
   assert.equal(writeBlocked("POST", "/api/login", "following", true), false);
   assert.equal(writeBlocked("POST", "/api/logout", "following", true), false);
+  assert.equal(writeBlocked("POST", "/api/hie/eligibility", "following", true), false);
   assert.equal(writeBlocked("POST", "/api/records/patients", "offline", true), false);
   assert.equal(writeBlocked("POST", "/api/records/patients", "following", false), false);
 });

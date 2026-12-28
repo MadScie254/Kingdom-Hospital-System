@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { buildChangeSet, type ChangeSet } from "../lib/offline/changes";
+import { copyAll } from "../lib/offline/copy";
+import { followOnce } from "../lib/offline/follow";
 import { actorText, BATCH, pushChanges, TRAIL_PIECE, type Clash } from "../lib/offline/push";
+import { NUMBERED, takeBlock } from "../lib/offline/reserve";
 import { takeOver } from "../lib/offline/switch";
 import type { Db } from "../lib/offline/types";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
@@ -20,6 +24,7 @@ before(async () => {
 });
 after(async () => {
   if (skip) return;
+  await dropRole();
   await cloud.end();
   await pc.end();
   for (const release of releases.reverse()) await release();
@@ -246,4 +251,69 @@ test("a very large value is compared by its fingerprint: both changed is a clash
   assert.equal((items[0].base as { omitted: number }).omitted > 20000, true);
   assert.equal(items[0].pc, "y".repeat(30000));
   assert.match((items[0].cloud as { sha256: string }).sha256, /^[0-9a-f]{64}$/);
+});
+
+const ROLE = "kh_pc_it";
+/** The login lives for one test: its rights are in the cloud test database, the role itself is for the whole cluster. */
+async function dropRole() {
+  if ((await cloud.query(`select 1 from pg_roles where rolname = '${ROLE}'`)).length) {
+    await cloud.query(`drop owned by ${ROLE}`);
+    await cloud.query(`drop role ${ROLE}`);
+  }
+}
+
+test("the PC's cloud login follows, takes numbers and sends offline work, and can do nothing else", { skip }, async () => {
+  await fresh();
+  await dropRole(); // one left by a run that was cut short
+  const dbname = new URL(CLOUD!).pathname.slice(1);
+  const statements = readFileSync("docs/offline/pc-role.sql", "utf8")
+    .replace(/--.*$/gm, "")
+    .replace(/\bkh_pc\b/g, ROLE)
+    .replace(/\bkingdom_hospital\b/g, dbname)
+    .replace("REPLACE-WITH-A-LONG-RANDOM-PASSWORD", "test-only-password")
+    .split(";").map((s) => s.trim()).filter(Boolean);
+  for (const s of statements) await cloud.query(s);
+  const kc = pgConnect(`${CLOUD}&options=${encodeURIComponent(`-c role=${ROLE}`)}`);
+  try {
+    await cloud.query(`insert into patients (id, data) values (1, '{"name":"Amina"}'::jsonb), (2, '{"name":"Baraka"}'::jsonb)`);
+    await copyAll(kc, pc);
+    await cloud.query(`update patients set data = data || '{"phone":"1"}'::jsonb where id = 1`);
+    await followOnce(kc, pc);
+    assert.equal((await pc.query(`select data->>'phone' as p from patients where id = 1`))[0].p, "1");
+    const block = await takeBlock(kc, NUMBERED[0]);
+    assert.ok(block.last > block.first);
+
+    await takeOver(pc, "auto");
+    const made = (await act("ann@x.c", `insert into patients (data) values ('{"name":"Chidi"}'::jsonb) returning id`))[0].id;
+    await patch("ann@x.c", 1, { name: "Amy" });
+    await act("bea@x.c", `delete from patients where id = 2`);
+    const { items, sink } = collect();
+    const res = await pushChanges(kc, await buildChangeSet(pc), sink);
+    assert.deepEqual([res.applied, res.clashes, items.length], [3, 0, 0]);
+    assert.equal((await inCloud(made)).name, "Chidi");
+    assert.equal((await inCloud(1)).name, "Amy");
+    assert.equal(await inCloud(2), undefined);
+    const actors = (await cloud.query(`select actor from audit_changes where actor like '%(offline on the hospital PC, %' order by id`)).map((r) => r.actor.split(" (")[0]);
+    assert.deepEqual(actors, ["ann@x.c", "ann@x.c", "bea@x.c"]);
+    assert.equal((await cloud.query(`select count(*)::int as n from audit_log where action = 'offline.batch'`))[0].n, 1);
+
+    const refused: [string, string][] = [
+      ["reading the web app's audit lines", `select * from audit_log`],
+      ["reading old and new values", `select before from audit_changes`],
+      ["changing a staff account", `update app_users set name = 'x'`],
+      ["adding a staff account", `insert into app_users (email, name, role, password_hash) values ('z@x.c', 'Z', 'admin', 'x')`],
+      ["removing a staff account", `delete from app_users`],
+      ["changing a setting", `insert into app_config (key, value) values ('k', 'v')`],
+      ["rewriting the change list", `update audit_changes set actor = 'x'`],
+      ["removing audit lines", `delete from audit_log`],
+      ["reading the SHA log", `select * from hie_log`],
+      ["reading the mail log", `select * from email_log`],
+      ["reading reset links", `select * from password_resets`],
+      ["emptying a record table", `truncate patients`],
+      ["dropping a record table", `drop table patients`],
+    ];
+    for (const [what, text] of refused) await assert.rejects(async () => kc.query(text), (e: any) => e.code === "42501", what);
+  } finally {
+    await kc.end();
+  }
 });

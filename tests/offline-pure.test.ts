@@ -212,18 +212,28 @@ test("two addresses for one database are told apart from two databases", () => {
   assert.equal(sameDatabase("postgresql://root@localhost:5433/x", "postgresql://root@localhost/x"), false);
 });
 
-test("the cloud login for the PC reads what the PC copies, only that, and cannot change a row", () => {
+test("the cloud login for the PC reads what the PC copies and changes only what sending offline work needs", () => {
   const sql = readFileSync("docs/offline/pc-role.sql", "utf8");
   const code = sql.replace(/--.*$/gm, ""); // the statements without their comments
-  const reads = [...code.matchAll(/grant select on\s+([^;]+?)\s+to kh_pc;/gi)].flatMap((m) => m[1].split(",").map((t) => t.trim()));
-  const wanted = [...COLLECTIONS.map((c) => TABLE[c]), "app_users", "app_config", "duty_people", "duty_devices", "duty_codes", "duty_screens"];
-  assert.deepEqual([...reads].sort(), [...wanted].sort());
-  assert.match(code, /grant select \(chain_pos, collection, record_id, op\) on audit_changes to kh_pc;/i); // never the old and new values
-  assert.match(code, /grant maintain on patients, invoices, cashups to kh_pc;/i);
-  assert.match(code, /grant usage, update on patient_mrn_seq, invoice_no_seq, cashup_no_seq to kh_pc;/i);
-  assert.doesNotMatch(code, /grant (all|insert|delete|truncate|references|trigger)\b/i);
-  assert.doesNotMatch(code, /grant update on (?!patient_mrn_seq|invoice_no_seq|cashup_no_seq)/i);
-  for (const left of ["hie_", "password_resets", "email_log", "audit_log", "duty_attempts"]) assert.equal(code.includes(left), false, left);
+  const records = COLLECTIONS.map((c) => TABLE[c]);
+  const sorted = (list: string[]) => [...list].sort();
+  const columns = [...code.matchAll(/grant select \(([^)]+)\) on (\w+) to kh_pc;/gi)].map((m) => [m[2], m[1].split(",").map((c) => c.trim())] as const);
+  const rest = code.replace(/grant select \([^)]+\) on \w+ to kh_pc;/gi, "");
+  const grants = [...rest.matchAll(/grant\s+([a-z, ]+?)\s+on\s+(?:sequence\s+)?([^;]+?)\s+to\s+kh_pc\s*;/gi)].map((m) => ({
+    privs: m[1].split(",").map((p) => p.trim().toLowerCase()),
+    on: m[2].split(",").map((t) => t.trim()),
+  }));
+  const on = (priv: string) => sorted(grants.filter((g) => g.privs.includes(priv)).flatMap((g) => g.on));
+  const only = ["app_users", "app_config", "duty_people", "duty_devices", "duty_codes", "duty_screens"];
+  assert.deepEqual(on("select"), sorted([...records, ...only])); // what the PC copies
+  assert.deepEqual(columns, [["audit_changes", ["chain_pos", "tx", "collection", "record_id", "op", "hash"]], ["audit_log", ["chain_pos", "tx", "hash"]]]); // never the old and new values
+  assert.deepEqual(sorted(grants.find((g) => g.privs.join() === "insert,update,delete")?.on ?? []), sorted(records)); // the 37 record tables, exactly
+  assert.deepEqual(on("insert"), sorted([...records, "audit_log", "audit_changes"]));
+  assert.deepEqual(on("update"), sorted([...records, "patient_mrn_seq", "invoice_no_seq", "cashup_no_seq"]));
+  assert.deepEqual(on("delete"), sorted(records));
+  assert.doesNotMatch(code, /\b(maintain|truncate|references|trigger)\b|grant all/i);
+  for (const left of ["hie_", "password_resets", "email_log", "duty_attempts"]) assert.equal(code.includes(left), false, left);
+  for (const name of only) assert.deepEqual(grants.filter((g) => g.on.includes(name)).map((g) => g.privs.join()), ["select"], name); // read, never changed
   assert.match(sql, /^-- /); // the first line says what the file is and that it is run by hand
   assert.match(code, /create role kh_pc login password 'REPLACE-WITH/i);
 });

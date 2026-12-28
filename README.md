@@ -206,7 +206,7 @@ npx tsx scripts/offline.ts check          # catch up, then compare every table w
 
 `follow` copies every 15 minutes from 06:00 to 22:00 Nairobi time and every 2 hours at night, tops up the number blocks when less than half is left, and runs the check once a night between 02:00 and 05:00. A copy asks for a full copy again when the PC's position is not in the cloud's change list, when the list has a gap, or when 5,000 or more changes are waiting.
 
-`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and cannot change a row). Nothing runs it; the database owner reads and runs it once.
+`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it; the database owner reads and runs it once.
 
 Not built yet: the switch to offline mode and working on the PC, the hourly file of offline changes, sending offline work back when the internet returns, and the installer. The first install has to be tested on a real Windows PC.
 

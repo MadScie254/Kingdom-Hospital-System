@@ -3,6 +3,8 @@ import { afterEach, test } from "node:test";
 import { POST as hie } from "../app/api/hie/[action]/route";
 import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
 import { offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { clearCookie, sessionCookie } from "../lib/server/auth";
+import { setCookie } from "../lib/server/duty/tokens";
 
 const flag = (v?: string) => {
   if (v === undefined) delete process.env.NEXT_PUBLIC_KH_OFFLINE_PC;
@@ -33,4 +35,15 @@ test("the SHA callback answers 503 with the note on the PC", async () => {
   const res = await hieCallback(new Request("https://h.example/api/hie/callback/x", { method: "POST" }), { params: Promise.resolve({ secret: "x" }) });
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: SHA_NOTE });
+});
+
+test("cookies carry Secure on the web app and not on the PC", () => {
+  flag();
+  assert.match(sessionCookie("t"), /; Secure;/);
+  assert.match(clearCookie(), /; Secure;/);
+  assert.match(setCookie("n", "v", 5), /; Secure;/);
+  flag("1");
+  assert.doesNotMatch(sessionCookie("t"), /Secure/);
+  assert.doesNotMatch(clearCookie(), /Secure/);
+  assert.doesNotMatch(setCookie("n", "v", 5), /Secure/);
 });

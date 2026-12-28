@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { guard } from "../lib/server/db";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
@@ -50,4 +51,11 @@ test("addresses are told apart", () => {
   assert.equal(isNeonUrl("postgresql://root@localhost/db?host=/var/run/postgresql"), false);
   assert.equal(isLocalUrl("postgresql://root@localhost/db?host=/var/run/postgresql"), true);
   assert.equal(isLocalUrl("postgresql://u:p@ep-a.neon.tech/db"), false);
+});
+
+test("the adapter loads pg with require, so the bundler keeps the module synchronous", () => {
+  // A static import of pg makes Turbopack compile the module as async, and then require("./db-pg") in sql() returns a promise.
+  const source = readFileSync("lib/server/db-pg.ts", "utf8");
+  assert.doesNotMatch(source, /^import\s+(?!type\b)[^;]*from\s+["']pg["']/m);
+  assert.match(source, /require\(["']pg["']\)/);
 });

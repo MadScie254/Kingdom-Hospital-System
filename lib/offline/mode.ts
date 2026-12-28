@@ -7,4 +7,10 @@ export const FOLLOW_NOTE = "The internet is working. Use the online hospital sys
 /** Where the web app (the online hospital system) lives; the PC links to it. */
 export const ONLINE_URL = process.env.NEXT_PUBLIC_KH_ONLINE_URL || "https://kingdom-hospital.dmwanjala254.workers.dev";
 
+/**
+ * Cookie attributes. The web app is https and marks its cookies Secure. The PC serves plain http on the hospital's own
+ * network, where a browser would never send a Secure cookie back.
+ */
+export const cookieFlags = () => (offlinePc() ? "HttpOnly; SameSite=Lax" : "HttpOnly; Secure; SameSite=Lax");
+
 export const shaLabel = () => (offlinePc() ? "SHA (coming soon)" : "SHA claims");

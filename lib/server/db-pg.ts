@@ -1,4 +1,8 @@
-import pg from "pg";
+import type { Pool } from "pg";
+
+// pg is loaded with require, not a static import. A static import of an external package makes Turbopack compile this
+// module as async, and sql() has to get it back at once.
+const { Pool: PgPool } = require("pg") as typeof import("pg");
 
 /** A query that runs only when it is awaited, like the Neon driver's, so `transaction([...])` can run it inside one transaction. */
 export type LazyQuery = PromiseLike<any[]> & { text: string; params: unknown[] };
@@ -10,11 +14,11 @@ export type PgSql = {
   end(): Promise<void>;
 };
 
-const pools = new Map<string, pg.Pool>();
-function poolFor(url: string): pg.Pool {
+const pools = new Map<string, Pool>();
+function poolFor(url: string): Pool {
   let pool = pools.get(url);
   if (!pool) {
-    pool = new pg.Pool({ connectionString: url, max: 5 });
+    pool = new PgPool({ connectionString: url, max: 5 });
     // An idle connection that drops must not crash the process; the next query opens a new one.
     pool.on("error", (e) => console.error("database connection error", e.message));
     pools.set(url, pool);

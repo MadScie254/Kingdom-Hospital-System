@@ -1,4 +1,5 @@
 import type { Role } from "../access";
+import { cookieFlags } from "../offline/mode";
 
 const enc = new TextEncoder();
 const COOKIE = "kh_session";
@@ -40,5 +41,5 @@ export async function readSession(req: Request): Promise<Session | null> {
   }
 }
 
-export const sessionCookie = (token: string) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE}`;
-export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+export const sessionCookie = (token: string) => `${COOKIE}=${token}; Path=/; ${cookieFlags()}; Max-Age=${MAX_AGE}`;
+export const clearCookie = () => `${COOKIE}=; Path=/; ${cookieFlags()}; Max-Age=0`;

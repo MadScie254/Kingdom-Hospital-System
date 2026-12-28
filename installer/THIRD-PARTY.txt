@@ -1,0 +1,16 @@
+Kingdom Hospital offline PC: third-party software shipped in the installer
+
+Node.js 24.24.0 (MIT licence)
+  Windows build, packaged on npm as node-win-x64 (https://github.com/aredridel/node-bin-gen)
+  Project: https://nodejs.org   Licence: https://github.com/nodejs/node/blob/main/LICENSE
+
+PostgreSQL 18.7 (PostgreSQL licence)
+  Windows binaries, packaged on npm as @embedded-postgres/windows-x64 18.7.0-beta.19 (MIT, https://github.com/leinelissen/embedded-postgres)
+  Project: https://www.postgresql.org   Licence: https://www.postgresql.org/about/licence/
+
+WinSW 1.x, the Windows service wrapper (MIT licence)
+  Taken from the npm package node-windows 1.0.0-beta.8 (MIT, https://github.com/coreybutler/node-windows)
+  Project: https://github.com/winsw/winsw
+
+The application's own npm dependencies (Next.js, React, pg and others) keep their own licences,
+listed on https://www.npmjs.com under each package name.

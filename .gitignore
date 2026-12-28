@@ -10,3 +10,6 @@ AGENTS.md
 .dev.vars
 .open-next
 .wrangler
+installer/cache
+installer/stage
+dist

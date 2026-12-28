@@ -95,6 +95,56 @@ test("the welcome page names the button the person presses", () => {
   assert.doesNotMatch(nsi, /Click Next to install/);
 });
 
+test("the installer puts a Kingdom Hospital icon on the desktop and in the Start menu that opens the system in its own window", () => {
+  const nsi = script();
+  const install = part(nsi, /^Section "Install"\s*$/m);
+  const icon = part(nsi, /^Function MakeHospitalIcon\s*$/m);
+  assert.match(install, /Push "\$DESKTOP\\Kingdom Hospital"\s+Call MakeHospitalIcon/, "on the desktop, where the person looks first");
+  assert.match(install, /Push "\$SMPROGRAMS\\Kingdom Hospital\\Kingdom Hospital"\s+Call MakeHospitalIcon/, "and in the Start menu");
+  assert.ok(install.indexOf("Call MakeHospitalIcon") > install.indexOf("ReadINIStr $Port"), "after the tool has told which port the system is on");
+  assert.match(icon, /"--app=http:\/\/localhost:\$Port\/"/, "its own window with no address bar, on this PC's own address");
+  assert.match(icon, /"\$INSTDIR\\kingdom-hospital\.ico"/, "with the hospital's own icon");
+});
+
+test("the icon uses Microsoft Edge, then Google Chrome, and the PC's usual browser when neither is there", () => {
+  const icon = part(script(), /^Function MakeHospitalIcon\s*$/m);
+  const edge = icon.indexOf("\\Microsoft\\Edge\\Application\\msedge.exe");
+  const chrome = icon.indexOf("\\Google\\Chrome\\Application\\chrome.exe");
+  assert.ok(edge >= 0 && chrome > edge, "Edge comes first: every Windows 10 and 11 PC has it");
+  assert.match(icon, /\$PROGRAMFILES32\\Microsoft\\Edge\\Application\\msedge\.exe/, "Edge sits in Program Files (x86), also on 64-bit Windows");
+  assert.match(icon, /WriteINIStr "\$0\.url" "InternetShortcut" "URL" "http:\/\/localhost:\$Port\/"/, "a plain web shortcut when neither browser is there");
+});
+
+test("the uninstaller takes the icon off the desktop and deletes only its own files there", () => {
+  const nsi = script();
+  const remove = part(nsi, /^Section "Uninstall"\s*$/m);
+  assert.match(remove, /Delete "\$DESKTOP\\Kingdom Hospital\.lnk"/);
+  assert.match(remove, /Delete "\$DESKTOP\\Kingdom Hospital\.url"/, "the plain web shortcut too");
+  assert.match(remove, /Delete "\$INSTDIR\\kingdom-hospital\.ico"/);
+  assert.doesNotMatch(nsi, /RMDir \/r "?\$DESKTOP/, "never the desktop folder");
+  assert.doesNotMatch(nsi, /Delete "\$DESKTOP\\\*/, "never a wildcard on the desktop");
+});
+
+test("the hospital's icon file is a Windows icon with the sizes Windows asks for", () => {
+  const file = join(root, "installer", "kingdom-hospital.ico");
+  assert.ok(existsSync(file), "installer/kingdom-hospital.ico is missing");
+  const ico = readFileSync(file);
+  assert.equal(ico.readUInt16LE(0), 0, "reserved field");
+  assert.equal(ico.readUInt16LE(2), 1, "type 1 is an icon");
+  const sizes: number[] = [];
+  for (let i = 0; i < ico.readUInt16LE(4); i++) {
+    const at = 6 + i * 16;
+    sizes.push(ico[at] || 256); // a width byte of 0 means 256
+    const bytes = ico.readUInt32LE(at + 8);
+    const offset = ico.readUInt32LE(at + 12);
+    assert.ok(offset + bytes <= ico.length, `picture ${i} runs past the end of the file`);
+    const head = ico.subarray(offset, offset + 4);
+    assert.ok(head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) || head.readUInt32LE(0) === 40, `picture ${i} is neither a PNG nor a bitmap`);
+  }
+  for (const need of [16, 32, 48, 256]) assert.ok(sizes.includes(need), `no ${need}-pixel picture (it has ${sizes.join(", ")})`);
+  assert.ok(ico.length < 400_000, "a few hundred kilobytes at most");
+});
+
 test("the build refuses a stage folder that is empty and says how to make one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kh-installer-empty-"));
   try {

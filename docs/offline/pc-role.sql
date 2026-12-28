@@ -1,5 +1,7 @@
 -- The cloud login for the hospital PC. Statements only: nothing in the app runs this file.
--- Run it once, by the database owner, after you have read it. Before you run it, put a long random password where the placeholder is.
+-- Run it once, in two parts, after you have read it. The first statement (create role) must be run by a login that may create logins: on Neon that is the
+-- project's owner login (neondb_owner), and the web app's own login may not. Everything after it must be run by the owner of the tables (the web app's own
+-- login), because only an owner may give rights on its tables. Before you run it, put a long random password where the placeholder is.
 -- While the web app can be reached, the login only reads what the PC copies and takes blocks of patient, invoice and cash-up numbers.
 -- After an outage it also sends the work done on the PC: it can add, change and remove records and write audit lines. It cannot read the audit
 -- trail's old and new values, read or change anything about a staff account or a setting beyond reading it, or touch the SHA, mail and reset tables.

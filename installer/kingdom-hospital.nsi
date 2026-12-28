@@ -156,6 +156,36 @@ Function LastLogLine
   Push $R2
 FunctionEnd
 
+; The "Kingdom Hospital" icon. Give it the path of the shortcut, without its ending, on the stack. The icon opens the system in a window of its own with no
+; address bar, like a program: Microsoft Edge (every Windows 10 and 11 PC has it) and Google Chrome open an address as an app. When neither is there it
+; makes a plain web shortcut, which opens in the PC's usual browser. Uses $0 and $1 and gives them back.
+Function MakeHospitalIcon
+  Exch $0
+  Push $1
+  ${If} ${FileExists} "$PROGRAMFILES32\Microsoft\Edge\Application\msedge.exe"
+    StrCpy $1 "$PROGRAMFILES32\Microsoft\Edge\Application\msedge.exe"
+  ${ElseIf} ${FileExists} "$PROGRAMFILES64\Microsoft\Edge\Application\msedge.exe"
+    StrCpy $1 "$PROGRAMFILES64\Microsoft\Edge\Application\msedge.exe"
+  ${ElseIf} ${FileExists} "$PROGRAMFILES64\Google\Chrome\Application\chrome.exe"
+    StrCpy $1 "$PROGRAMFILES64\Google\Chrome\Application\chrome.exe"
+  ${ElseIf} ${FileExists} "$PROGRAMFILES32\Google\Chrome\Application\chrome.exe"
+    StrCpy $1 "$PROGRAMFILES32\Google\Chrome\Application\chrome.exe"
+  ${Else}
+    StrCpy $1 ""
+  ${EndIf}
+  ${If} $1 != ""
+    Delete "$0.url" ; a plain shortcut left by an earlier install on a PC that had neither browser
+    CreateShortcut "$0.lnk" "$1" "--app=http://localhost:$Port/" "$INSTDIR\kingdom-hospital.ico" 0 SW_SHOWNORMAL "" "Open the Kingdom Hospital system"
+  ${Else}
+    Delete "$0.lnk"
+    WriteINIStr "$0.url" "InternetShortcut" "URL" "http://localhost:$Port/"
+    WriteINIStr "$0.url" "InternetShortcut" "IconFile" "$INSTDIR\kingdom-hospital.ico"
+    WriteINIStr "$0.url" "InternetShortcut" "IconIndex" "0"
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; ---------------------------------------------------------------------------------------------------------------------------------------
 ; Install
 ; ---------------------------------------------------------------------------------------------------------------------------------------
@@ -220,6 +250,11 @@ Section "Install"
   ; Collect diagnostics: right-click it and choose "Run as administrator", so it can read the PC's settings file.
   CreateShortcut "$SMPROGRAMS\Kingdom Hospital\Collect diagnostics.lnk" "$INSTDIR\node\node.exe" '"$INSTDIR\pc\pc.cjs" diagnose --pause --program "$INSTDIR" --data "$APPDATA\Kingdom Hospital"' "$INSTDIR\node\node.exe" 0
   CreateShortcut "$SMPROGRAMS\Kingdom Hospital\Uninstall.lnk" "$INSTDIR\uninstall.exe"
+  ; The icon staff click: on the desktop of every user and in the Start menu. It opens the system in a window of its own, on this PC's address.
+  Push "$DESKTOP\Kingdom Hospital"
+  Call MakeHospitalIcon
+  Push "$SMPROGRAMS\Kingdom Hospital\Kingdom Hospital"
+  Call MakeHospitalIcon
 SectionEnd
 
 ; ---------------------------------------------------------------------------------------------------------------------------------------
@@ -289,7 +324,10 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\services"
   Delete "$INSTDIR\guide.html"
   Delete "$INSTDIR\THIRD-PARTY.txt"
+  Delete "$INSTDIR\kingdom-hospital.ico"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$DESKTOP\Kingdom Hospital.lnk"
+  Delete "$DESKTOP\Kingdom Hospital.url"
   RMDir "$INSTDIR"
   RMDir /r "$SMPROGRAMS\Kingdom Hospital"
   DeleteRegKey HKLM "${UNINSTKEY}"

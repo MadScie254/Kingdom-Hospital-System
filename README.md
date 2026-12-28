@@ -240,11 +240,11 @@ npx tsx scripts/offline.ts check          # catch up, then compare every table w
 
 `follow` copies every 15 minutes from 06:00 to 22:00 Nairobi time and every 2 hours at night, tops up the number blocks when less than half is left, and runs the check once a night between 02:00 and 05:00. A copy asks for a full copy again when the PC's position is not in the cloud's change list, when the list has a gap, or when 5,000 or more changes are waiting.
 
-`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; it now also needs write rights, because to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it; the database owner reads and runs it once.
+`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; it now also needs write rights, because to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it. It is run in two parts by two logins (the notes at the top of the file say which): a login that may create logins makes `kh_pc`, and the owner of the tables gives it its rights.
 
 ### Installing on the hospital PC
 
-**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW) and the staff guide. It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
+**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW), the staff guide and the hospital's icon. On the PC it puts an icon called Kingdom Hospital on the desktop and in the Start menu: it opens the system in a window of its own (Microsoft Edge, else Google Chrome, as an app; a plain web shortcut when neither is there). It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
 
 **Building it.** Linux only; Windows is not needed. The two tools are not part of the project and a new container does not have them:
 
@@ -280,7 +280,7 @@ The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written t
 **Still open.**
 
 - The installer has never run on a real Windows PC. The first install is the first real test of the services, the folder permissions and the firewall rule.
-- The PC's login on the cloud (`docs/offline/pc-role.sql`) has not been applied to the real database: the database owner does that when the PC is installed.
+- The PC's login on the cloud, `kh_pc`, exists on the real database (made on 28 December 2026 from `docs/offline/pc-role.sql`). Its password is not in the repository; it goes only into the PC's setup page.
 - The installer is not published and not signed, and there are no automatic updates. Version 1 serves plain http on the hospital's network.
 
 ## Backups

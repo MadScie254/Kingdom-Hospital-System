@@ -7,6 +7,8 @@
  *   pc/          pc.cjs (the PC tool) and engine.cjs (scripts/offline.ts), both bundled with esbuild
  *   sql/         schema.sql and offline.sql
  *   guide.html, THIRD-PARTY.txt
+ *   kingdom-hospital.ico   the icon on the desktop and in the Start menu: public/icons/icon-512.png as a Windows icon, 16 to 256 pixels
+ *                          (Pillow: Image.open(png).convert("RGBA").save("installer/kingdom-hospital.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]))
  *   tsx scripts/installer/stage.ts [--reuse-build]      (or: npm run installer:stage)
  */
 import { execFile } from "node:child_process";
@@ -112,6 +114,7 @@ export async function stageAll(o: StageOptions): Promise<{ files: number; bytes:
   await cp(join(root, "db", "offline.sql"), join(out, "sql", "offline.sql"));
   await cp(join(root, "installer", "guide.html"), join(out, "guide.html"));
   await cp(join(root, "installer", "THIRD-PARTY.txt"), join(out, "THIRD-PARTY.txt"));
+  await cp(join(root, "installer", "kingdom-hospital.ico"), join(out, "kingdom-hospital.ico"));
 
   return count(out);
 }

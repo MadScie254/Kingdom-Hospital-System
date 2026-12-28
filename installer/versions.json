@@ -1,5 +1,5 @@
 {
-  "installer": "0.1.0",
+  "installer": "0.1.1",
   "pieces": {
     "node": {
       "package": "node-win-x64",

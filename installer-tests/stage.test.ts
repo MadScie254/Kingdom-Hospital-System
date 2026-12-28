@@ -82,7 +82,7 @@ describe("the stage folder", () => {
       "app/server.js", "app/.next/static", "app/public",
       "pc/pc.cjs", "pc/engine.cjs",
       "sql/schema.sql", "sql/offline.sql",
-      "guide.html", "THIRD-PARTY.txt",
+      "guide.html", "THIRD-PARTY.txt", "kingdom-hospital.ico",
     ];
     for (const rel of need) assert.ok(existsSync(join(out, rel)), `missing: ${rel}`);
     const pgCopies = readdirSync(join(out, "app", ".next", "node_modules")).filter((n) => n.startsWith("pg-"));

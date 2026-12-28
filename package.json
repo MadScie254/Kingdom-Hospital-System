@@ -18,8 +18,8 @@
     "mock:hie": "node scripts/mock-hie.mjs",
     "installer:fetch": "tsx scripts/installer/fetch.ts",
     "installer:stage": "tsx scripts/installer/stage.ts",
-    "installer:build": "tsx scripts/installer/build.ts",
-    "installer:test": "tsx --test --test-timeout=900000 \"installer-tests/**/*.test.ts\""
+    "installer:build": "npm run installer:fetch && npm run installer:stage && tsx scripts/installer/build.ts",
+    "installer:test": "tsx --test --test-concurrency=1 --test-timeout=900000 \"installer-tests/**/*.test.ts\""
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",

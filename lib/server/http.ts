@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { guardWrite } from "../offline/guard";
 import { readSession, type Session } from "./auth";
 import type { Role } from "../access";
 
@@ -24,6 +25,8 @@ export async function readBody<T = any>(req: Request, max = 1_000_000): Promise<
 export function handle<C = any>(fn: (req: Request, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C) => {
     try {
+      const refused = await guardWrite(req); // the hospital PC is read-only while it follows; the web app skips this at once
+      if (refused) return refused;
       return await fn(req, ctx);
     } catch (e: any) {
       if (e instanceof HttpError) return fail(e.status, e.message);

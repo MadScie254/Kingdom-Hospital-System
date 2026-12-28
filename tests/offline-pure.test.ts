@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { POST as hie } from "../app/api/hie/[action]/route";
 import { POST as hieCallback } from "../app/api/hie/callback/[secret]/route";
+import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
-import { offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { guardWrite, writeBlocked } from "../lib/offline/guard";
+import { FOLLOW_NOTE, offlinePc, SHA_NOTE, shaLabel } from "../lib/offline/mode";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
@@ -78,4 +82,41 @@ test("numbers still unused in a block", () => {
 
 test("the three numbered sequences and their block sizes", () => {
   assert.deepEqual(NUMBERED.map((n) => [n.seq, n.table, n.size]), [["patient_mrn_seq", "patients", 200], ["invoice_no_seq", "invoices", 1000], ["cashup_no_seq", "cashups", 100]]);
+});
+
+test("writes are refused while following, except sign in and out", () => {
+  for (const m of ["POST", "PATCH", "PUT", "DELETE"]) assert.equal(writeBlocked(m, "/api/records/patients", "following", true), true);
+  for (const m of ["GET", "HEAD"]) assert.equal(writeBlocked(m, "/api/records/patients", "following", true), false);
+  assert.equal(writeBlocked("post", "/api/records/patients", "following", true), true); // method case does not matter
+  assert.equal(writeBlocked("POST", "/api/login", "following", true), false);
+  assert.equal(writeBlocked("POST", "/api/logout", "following", true), false);
+  assert.equal(writeBlocked("POST", "/api/hie/eligibility", "following", true), false); // SHA answers with its own note
+  assert.equal(writeBlocked("POST", "/api/loginx", "following", true), true); // the allowed paths are exact, not prefixes
+  assert.equal(writeBlocked("POST", "/api/records/patients", "offline", true), false);
+  assert.equal(writeBlocked("POST", "/api/records/patients", "following", false), false);
+});
+
+test("a refused write answers 409 with the note, and the web app is never refused", async () => {
+  const post = () => new Request("https://h.example/api/records/patients", { method: "POST" });
+  flag("1");
+  const res = await guardWrite(post(), async () => "following");
+  assert.equal(res?.status, 409);
+  assert.deepEqual(await res?.json(), { error: FOLLOW_NOTE });
+  flag();
+  assert.equal(await guardWrite(post(), async () => "following"), null);
+});
+
+test("the mode is asked only for a write that could be refused, and an offline PC lets writes through", async () => {
+  flag("1");
+  const never = async () => { throw new Error("the mode was asked"); };
+  assert.equal(await guardWrite(new Request("https://h.example/api/data", { method: "GET" }), never), null);
+  assert.equal(await guardWrite(new Request("https://h.example/api/login", { method: "POST" }), never), null);
+  assert.equal(await guardWrite(new Request("https://h.example/api/records/patients", { method: "POST" }), async () => "offline"), null);
+});
+
+test("the banner shows on the PC only", () => {
+  flag();
+  assert.equal(renderToStaticMarkup(createElement(PcBanner)), "");
+  flag("1");
+  assert.match(renderToStaticMarkup(createElement(PcBanner)), /The internet is working\. Use the online hospital system/);
 });

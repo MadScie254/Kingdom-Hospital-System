@@ -4,11 +4,13 @@ import { after, before, test } from "node:test";
 import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { followOnce } from "../lib/offline/follow";
+import { currentMode } from "../lib/offline/guard";
 import { getState, setState } from "../lib/offline/state";
 import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
 import type { Db } from "../lib/offline/types";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
+import { handle, ok } from "../lib/server/http";
 import { CLOUD, holdDb, PC, reset } from "./helpers/offline-db";
 
 const skip = !(CLOUD && PC);
@@ -341,4 +343,45 @@ test("a block waits for an insert that is still open", { skip }, async () => {
   assert.equal(done, false);
   await slow;
   assert.equal((await taking).first, 100300);
+});
+
+/** Runs `fn` as the PC build would see the world: the PC switch on and DATABASE_URL naming the PC's own database. */
+const asPc = async (fn: () => Promise<void>) => {
+  const was = { flag: process.env.NEXT_PUBLIC_KH_OFFLINE_PC, url: process.env.DATABASE_URL };
+  process.env.NEXT_PUBLIC_KH_OFFLINE_PC = "1";
+  process.env.DATABASE_URL = PC; // the same text as the test's own connection, so both share one pool
+  try { await fn(); } finally {
+    for (const [k, v] of [["NEXT_PUBLIC_KH_OFFLINE_PC", was.flag], ["DATABASE_URL", was.url]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+};
+
+test("handle refuses a write on the PC and does not run it", { skip }, async () => {
+  await fresh();
+  await asPc(async () => {
+    let ran = false;
+    const res = await handle(async () => { ran = true; return ok({}); })(new Request("https://h.example/api/records/patients", { method: "POST" }), {});
+    assert.equal(res.status, 409);
+    assert.equal(ran, false);
+    const login = await handle(async () => ok({ in: true }))(new Request("https://h.example/api/login", { method: "POST" }), {});
+    assert.equal(login.status, 200);
+    const read = await handle(async () => ok({ read: true }))(new Request("https://h.example/api/data", { method: "GET" }), {});
+    assert.equal(read.status, 200);
+  });
+});
+
+test("the PC mode comes from offline_state, is cached for five seconds, and falls back to following", { skip }, async () => {
+  await fresh();
+  await asPc(async () => {
+    assert.equal(await currentMode(0), "following"); // nothing set
+    await setState(pc, "mode", "offline");
+    assert.equal(await currentMode(), "following"); // still the answer from a moment ago
+    assert.equal(await currentMode(0), "offline");
+    await setState(pc, "mode", "nonsense");
+    assert.equal(await currentMode(0), "following");
+    await setState(pc, "mode", "offline");
+    process.env.DATABASE_URL = "postgresql://root@localhost/kh_missing_it?host=/var/run/postgresql"; // cannot be read
+    assert.equal(await currentMode(0), "following");
+  });
 });

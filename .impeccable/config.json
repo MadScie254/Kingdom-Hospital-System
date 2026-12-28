@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "components/duty/duty.css"
+        ],
+        "createdAt": "2026-12-25T22:15:17.936Z",
+        "reason": "Claude triage: line 84 is a square underline slot for one PIN digit, no border radius, so not a rounded card"
+      }
+    ]
+  }
+}

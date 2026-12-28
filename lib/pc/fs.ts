@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 
 /**
  * The few file operations the installer needs, behind one small type, so a test can run the whole install against an in-memory folder with
- * Windows paths on Linux. Every operation makes missing parent folders; nothing here deletes a folder.
+ * Windows paths on Linux. Every operation makes missing parent folders; the only call that deletes a folder is `removeTree`, and only the uninstaller uses it, for the data folder.
  */
 export type Fs = {
   /** A file or a folder. */
@@ -25,6 +25,8 @@ export type Fs = {
   copy(from: string, to: string): Promise<void>;
   /** Removes one file. A file that is not there is not an error. */
   remove(path: string): Promise<void>;
+  /** Removes a folder with everything in it. Only the uninstaller calls this, and only for the data folder. */
+  removeTree(path: string): Promise<void>;
 };
 
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
@@ -86,6 +88,9 @@ export function nodeFs(): Fs {
     },
     async remove(path) {
       await rm(path, { force: true });
+    },
+    async removeTree(path) {
+      await rm(path, { recursive: true, force: true });
     },
   };
 }

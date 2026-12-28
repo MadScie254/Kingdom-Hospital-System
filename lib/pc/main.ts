@@ -3,18 +3,25 @@
  * It is bundled with esbuild into installer/stage/pc/pc.cjs. Commands are added by the tasks that need them.
  */
 import { resolve, win32 } from "node:path";
+import { diagnose, pauseForEnter } from "./diagnose";
 import { InstallError, runInstall } from "./install";
-import { ConfigError, runEngineLauncher, startApp } from "./launch";
+import { ConfigError, runEngineLauncher, runPushFile, startApp } from "./launch";
 import { type PcPaths, hostFlavor, pcPaths } from "./paths";
-import { realRunner } from "./runner";
+import { precheck } from "./precheck";
+import { type Runner, realRunner } from "./runner";
+import { runUninstall } from "./uninstall";
 
 export const USAGE = `Kingdom Hospital PC tool
 
 Commands:
-  install   set up this PC: folders, database, services, firewall (the installer runs this; needs --version <number>)
-  app       run the app and the setup page (the app service runs this)
-  engine    run the offline engine (the engine service runs this)
-  --help    show this text
+  install    set up this PC: folders, database, services, firewall (the installer runs this; needs --version <number>)
+  precheck   may an install go over this PC? Exit code 0 yes, 10 it is working offline, 11 its state could not be read (the installer runs this)
+  uninstall  remove the services and the firewall rule; the data folder stays unless --delete-data is given (the uninstaller runs this)
+  diagnose   save a diagnostics file on the Desktop for whoever supports this PC (--pause keeps the window open)
+  push-file <file>   send a saved file of offline work (offline-changes-*.json) to the web app
+  app        run the app and the setup page (the app service runs this)
+  engine     run the offline engine (the engine service runs this)
+  --help     show this text
 
 Every command takes --data <folder> (default: C:\\ProgramData\\Kingdom Hospital on Windows) and
 --program <folder> (default: the folder above the one that holds this file).
@@ -27,6 +34,8 @@ export type Args = {
   values: Record<string, string>;
   /** `--name` with no value after it. */
   flags: Set<string>;
+  /** The words after the command that are not options, such as the file of `push-file`. */
+  rest: string[];
 };
 
 export function parseArgs(argv: string[]): Args {
@@ -46,7 +55,7 @@ export function parseArgs(argv: string[]): Args {
     }
   }
   const help = argv.includes("--help") || argv.includes("-h");
-  return { command: positional[0] ?? "--help", help, values, flags };
+  return { command: positional[0] ?? "--help", help, values, flags, rest: positional.slice(1) };
 }
 
 /** The two folders every command works with: the program folder (what the installer put there) and the data folder (everything that grows). */
@@ -57,21 +66,50 @@ export function resolvePaths(args: Args): PcPaths {
   return pcPaths(resolve(args.values.program ?? resolve(__dirname, "..")), resolve(data));
 }
 
+/** What a test may replace: the way commands are run on Windows. */
+export type MainIO = { runner?: Runner };
+
 /** A command returns its exit code, or undefined when it keeps running (the process then lives as long as its servers do). */
-type Command = (paths: PcPaths, args: Args) => Promise<number | undefined>;
+type Command = (paths: PcPaths, args: Args, io: MainIO) => Promise<number | undefined>;
 
 const COMMANDS: Record<string, Command> = {
-  install: async (paths, args) => {
+  install: async (paths, args, io) => {
     const version = args.values.version;
     if (!version) throw new ConfigError("Give the version of this installer with --version <number>.");
     try {
-      await runInstall({ programDir: paths.program, dataDir: paths.data, version, flavor: hostFlavor, runner: realRunner(), log: (line) => console.log(line) });
+      await runInstall({ programDir: paths.program, dataDir: paths.data, version, flavor: hostFlavor, runner: io.runner ?? realRunner(), log: (line) => console.log(line) });
       return 0;
     } catch (e) {
       if (!(e instanceof InstallError)) throw e;
       console.error(`Setup stopped at "${e.step}": ${e.message}`);
       return 1;
     }
+  },
+  precheck: async (paths, _args, io) => {
+    const r = await precheck({ paths, runner: io.runner ?? realRunner(), flavor: hostFlavor });
+    console.log(r.message);
+    return r.code;
+  },
+  uninstall: async (paths, args, io) => {
+    try {
+      await runUninstall({ paths, runner: io.runner ?? realRunner(), flavor: hostFlavor, deleteData: args.flags.has("delete-data"), log: (line) => console.log(line) });
+      return 0;
+    } catch (e) {
+      if (!(e instanceof InstallError)) throw e;
+      console.error(e.message);
+      return 1;
+    }
+  },
+  diagnose: async (paths, args, io) => {
+    await diagnose({ paths, runner: io.runner ?? realRunner(), flavor: hostFlavor, now: new Date(), say: (line) => console.log(line) });
+    if (args.flags.has("pause")) await pauseForEnter({ stdin: process.stdin, write: (s) => void process.stdout.write(s) });
+    return 0;
+  },
+  "push-file": async (paths, args) => {
+    const file = args.rest[0];
+    if (!file) throw new ConfigError("Give the file: push-file <file> (a saved offline-changes-*.json).");
+    await runPushFile(paths, file);
+    return undefined;
   },
   app: async (paths) => {
     await startApp(paths);
@@ -83,7 +121,7 @@ const COMMANDS: Record<string, Command> = {
   },
 };
 
-export async function main(argv: string[]): Promise<number | undefined> {
+export async function main(argv: string[], io: MainIO = {}): Promise<number | undefined> {
   const args = parseArgs(argv);
   if (args.help || args.command === "--help" || args.command === "-h") {
     console.log(USAGE);
@@ -95,7 +133,7 @@ export async function main(argv: string[]): Promise<number | undefined> {
     return 1;
   }
   try {
-    return await run(resolvePaths(args), args);
+    return await run(resolvePaths(args), args, io);
   } catch (e) {
     if (e instanceof ConfigError) {
       console.error(e.message);

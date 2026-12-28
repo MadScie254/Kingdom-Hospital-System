@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type http from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ONLINE_URL } from "../offline/mode";
 import { parseEnv, readEnvFile, readInstallInfo } from "./config";
 import { createFront } from "./front";
@@ -129,11 +129,36 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function loadEngine(paths: PcPaths, env: Record<string, string>): void {
+function loadEngine(paths: PcPaths, env: Record<string, string>, command: string[] = ["run"]): void {
   const file = join(paths.program, "pc", "engine.cjs");
   Object.assign(process.env, env);
-  process.argv = [process.argv[0] ?? "node", file, "run"];
+  process.argv = [process.argv[0] ?? "node", file, ...command];
   require(file);
+}
+
+/** What the engine reads from its environment, taken from the PC's settings file. */
+const engineEnv = (settings: Record<string, string>, paths: PcPaths): Record<string, string> => ({
+  LOCAL_DATABASE_URL: settings.DATABASE_URL ?? "",
+  CLOUD_DATABASE_URL: settings.CLOUD_DATABASE_URL ?? "",
+  KH_ONLINE_URL: settings.KH_ONLINE_URL || ONLINE_URL,
+  KH_OFFLINE_DIR: settings.KH_OFFLINE_DIR || paths.offlineChanges,
+});
+
+/**
+ * For the day the engine service is not running: sends a saved file of offline work (offline-changes-*.json) to the web app's database, with the
+ * login in this PC's settings. Runs the engine's `push-file` in this process, so the process lives until the engine is done.
+ */
+export async function runPushFile(paths: PcPaths, file: string, io: { startEngine?: (env: Record<string, string>, command: string[]) => void } = {}): Promise<void> {
+  let settings: Record<string, string> = {};
+  try {
+    settings = parseEnv(await readFile(paths.configFile, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  if (!settings.CLOUD_DATABASE_URL || !settings.DATABASE_URL) {
+    throw new ConfigError(`This PC has no web app login yet. Open http://localhost/setup on this PC and connect it to the web app first (the settings are in ${paths.configFile}).`);
+  }
+  (io.startEngine ?? ((env, command) => loadEngine(paths, env, command)))(engineEnv(settings, paths), ["push-file", resolve(file)]);
 }
 
 /** The settings, whatever order they are written in and whatever the comments say: a change is a change of a value. */
@@ -164,12 +189,7 @@ export async function runEngineLauncher(paths: PcPaths, io: EngineIO = {}): Prom
         if (!settings.DATABASE_URL) throw new ConfigError(`DATABASE_URL is missing from ${paths.configFile}. Run the installer again.`);
         startedWith = fingerprint(settings);
         say("Kingdom Hospital: the web app's login is set, starting the engine");
-        startEngine({
-          LOCAL_DATABASE_URL: settings.DATABASE_URL,
-          CLOUD_DATABASE_URL: settings.CLOUD_DATABASE_URL,
-          KH_ONLINE_URL: settings.KH_ONLINE_URL || ONLINE_URL,
-          KH_OFFLINE_DIR: settings.KH_OFFLINE_DIR || paths.offlineChanges,
-        });
+        startEngine(engineEnv(settings, paths));
       } else if (Date.now() - saidWaitingAt >= WAIT_SAY_EVERY_MS) {
         saidWaitingAt = Date.now();
         const port = await readInstallInfo(paths).then((i) => i?.port ?? 80, () => 80);

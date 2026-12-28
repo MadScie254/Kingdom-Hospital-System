@@ -80,6 +80,11 @@ export class MemFs implements Fs {
     this.removed.push(path);
     this.files.delete(path);
   }
+  async removeTree(path: string) {
+    this.removed.push(path);
+    for (const k of this.under(path)) this.files.delete(k);
+    for (const d of [...this.dirs]) if (d === path || d.startsWith(path + this.sep)) this.dirs.delete(d);
+  }
 }
 
 export type Call = {
@@ -104,6 +109,10 @@ export class FakeWindows implements Runner {
   readonly rules: string[][] = [];
   /** Return a message to make that command fail with code 1. */
   failOn: (c: Call) => string | null = () => null;
+  /** Return a result to answer a command in a chosen way (checked after failOn, before the built-in answers). */
+  respond: (c: Call) => RunResult | null = () => null;
+  /** Return a reason to make that command impossible to start at all, which no `allowFail` covers. */
+  cannotStart: (c: Call) => string | null = () => null;
 
   constructor(
     private readonly fs: MemFs,
@@ -113,8 +122,10 @@ export class FakeWindows implements Runner {
   async run(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
     const call: Call = { seq: this.calls.length + 1, step: this.step, cmd, args: [...args], opts, seen: {} };
     this.calls.push(call);
+    const unstartable = this.cannotStart(call);
+    if (unstartable) throw new RunError(`${cmd} could not be started: ${unstartable}`, null, "", "");
     const injected = this.failOn(call);
-    const result = injected ? { code: 1, stdout: "", stderr: injected } : await this.handle(call);
+    const result = injected ? { code: 1, stdout: "", stderr: injected } : (this.respond(call) ?? (await this.handle(call)));
     if (result.code !== 0 && !opts.allowFail) {
       const why = (result.stderr || result.stdout).trim().split("\n")[0] ?? "";
       throw new RunError(`${cmd} ${args[0] ?? ""} stopped with code ${result.code}: ${why}`.replace(/\s+/g, " "), result.code, result.stdout, result.stderr);

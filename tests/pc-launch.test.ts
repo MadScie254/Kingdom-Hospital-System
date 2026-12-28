@@ -5,10 +5,10 @@ import http from "node:http";
 import net from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { writeEnvFile, writeInstallInfo } from "../lib/pc/config";
-import { ConfigError, listenFront, runEngineLauncher, startApp } from "../lib/pc/launch";
+import { ConfigError, listenFront, runEngineLauncher, runPushFile, startApp } from "../lib/pc/launch";
 import { addresses, guideAddresses } from "../lib/pc/net";
 import { type PcPaths, pcPaths } from "../lib/pc/paths";
 
@@ -258,6 +258,24 @@ test("it never starts a second engine in the same process", async () => {
 test("a cloud login without the PC's own database address is a plain message, not an engine", async () => {
   const p = await pc({ AUTH_SECRET: SETTINGS.AUTH_SECRET, CLOUD_DATABASE_URL: "postgresql://cloud:cloud-pw@db.example/hospital" });
   await assert.rejects(runEngineLauncher(p.paths, { every: 20, say: () => {}, startEngine: () => assert.fail("no engine") }), (e: unknown) => e instanceof ConfigError && /DATABASE_URL/.test(e.message) && !/cloud-pw/.test(e.message));
+});
+
+test("push-file runs the engine's push-file with the PC's own settings and the full path of the file", async () => {
+  const p = await pc({ ...SETTINGS, CLOUD_DATABASE_URL: "postgresql://cloud:cloud-pw@db.example/hospital" });
+  const calls: { env: Record<string, string>; command: string[] }[] = [];
+  await runPushFile(p.paths, "saved/offline-changes-1.json", { startEngine: (env, command) => void calls.push({ env, command }) });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]!.command, ["push-file", resolve("saved/offline-changes-1.json")]);
+  assert.equal(calls[0]!.env.CLOUD_DATABASE_URL, "postgresql://cloud:cloud-pw@db.example/hospital");
+  assert.equal(calls[0]!.env.LOCAL_DATABASE_URL, SETTINGS.DATABASE_URL);
+  assert.equal(calls[0]!.env.KH_OFFLINE_DIR, SETTINGS.KH_OFFLINE_DIR);
+});
+
+test("push-file without the web app's login in the settings says what to do and starts nothing", async () => {
+  const p = await pc();
+  await assert.rejects(runPushFile(p.paths, "x.json", { startEngine: () => assert.fail("no engine") }), (e: unknown) => e instanceof ConfigError && /\/setup/.test(e.message));
+  const none = await pc({ AUTH_SECRET: SETTINGS.AUTH_SECRET });
+  await assert.rejects(runPushFile(none.paths, "x.json", { startEngine: () => assert.fail("no engine") }), (e: unknown) => e instanceof ConfigError);
 });
 
 const nic = (address: string, o: Partial<NetworkInterfaceInfo> = {}): NetworkInterfaceInfo => ({ address, netmask: "255.255.255.0", family: "IPv4", mac: "00:00:00:00:00:00", internal: false, cidr: `${address}/24`, ...o }) as NetworkInterfaceInfo;

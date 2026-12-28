@@ -1,3 +1,6 @@
+import type { Fs } from "./fs";
+import type { Runner } from "./runner";
+
 /** The Windows services of the hospital PC, the account they run as, and the permission targets. */
 
 export const SERVICE = { db: "KingdomHospitalDB", app: "KingdomHospitalApp", engine: "KingdomHospitalEngine" } as const;
@@ -61,4 +64,29 @@ export function winswXml(s: ServiceDefinition): string {
     "</service>",
   ];
   return `${lines.join("\r\n")}\r\n`;
+}
+
+/** Asks a service to stop and waits (up to 30 seconds) until it has. A service that is not there, or not running, is fine. */
+export async function stopService(runner: Runner, id: string, sleep: (ms: number) => Promise<void>): Promise<void> {
+  await runner.run("sc.exe", ["stop", id], { allowFail: true });
+  for (let i = 0; i < 30; i++) {
+    const q = await runner.run("sc.exe", ["query", id], { allowFail: true });
+    if (q.code !== 0 || /STOPPED/.test(q.stdout)) return;
+    await sleep(1000);
+  }
+}
+
+/** Stops and removes a service that WinSW made, if there is one: through its own wrapper, and with `sc delete` if something is left. */
+export async function removeWrapperService(o: { runner: Runner; fs: Fs; id: string; wrapper: string; sleep: (ms: number) => Promise<void> }): Promise<void> {
+  const { runner, id } = o;
+  if ((await runner.run("sc.exe", ["query", id], { allowFail: true })).code !== 0) return;
+  await stopService(runner, id, o.sleep);
+  if (await o.fs.exists(o.wrapper)) {
+    try {
+      await runner.run(o.wrapper, ["uninstall"], { allowFail: true });
+    } catch {
+      // The wrapper cannot be started (damaged, or held by a virus scanner): the service is taken off with sc below.
+    }
+  }
+  if ((await runner.run("sc.exe", ["query", id], { allowFail: true })).code === 0) await runner.run("sc.exe", ["delete", id], { allowFail: true });
 }

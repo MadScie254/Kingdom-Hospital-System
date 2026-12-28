@@ -9,7 +9,7 @@ import { type Machine, addresses, guideAddresses, portFree as realPortFree } fro
 import { type Flavor, pcPaths } from "./paths";
 import { type ProvisionOptions, provisionDatabase, waitForDatabase } from "./provision";
 import type { RunOptions, RunResult, Runner } from "./runner";
-import { ACCOUNT, FIREWALL_RULE, SERVICE, SID, winswXml } from "./services";
+import { ACCOUNT, FIREWALL_RULE, SERVICE, SID, removeWrapperService, winswXml } from "./services";
 
 export const STEP_NAMES = ["folders", "permissions", "ports", "settings", "database files", "database service", "database", "app services", "firewall", "check"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
@@ -120,6 +120,8 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     await note(`run: ${[cmd, ...args].join(" ")}`);
     return o.runner.run(cmd, args, opts);
   };
+  /** The same runner, with every command written to the log first. */
+  const logged: Runner = { run };
   const gist = (r: RunResult) => ((r.stderr || r.stdout).split(/\r?\n/).find((l) => l.trim()) ?? "").trim();
 
   const detail = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 400);
@@ -290,16 +292,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     ];
     for (const s of services) {
       const wrapper = path.join(paths.services, `${s.id}.exe`);
-      if ((await run("sc.exe", ["query", s.id], { allowFail: true })).code === 0) {
-        await run("sc.exe", ["stop", s.id], { allowFail: true });
-        for (let i = 0; i < 30; i++) {
-          const q = await run("sc.exe", ["query", s.id], { allowFail: true });
-          if (q.code !== 0 || /STOPPED/.test(q.stdout)) break;
-          await sleep(1000);
-        }
-        if (await fs.exists(wrapper)) await run(wrapper, ["uninstall"], { allowFail: true });
-        if ((await run("sc.exe", ["query", s.id], { allowFail: true })).code === 0) await run("sc.exe", ["delete", s.id], { allowFail: true });
-      }
+      await removeWrapperService({ runner: logged, fs, id: s.id, wrapper, sleep });
       await fs.copy(path.join(paths.services, "winsw.exe"), wrapper);
       await fs.copy(path.join(paths.services, "winsw.exe.config"), `${wrapper}.config`);
       await fs.writeText(

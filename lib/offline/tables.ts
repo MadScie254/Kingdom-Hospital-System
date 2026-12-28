@@ -9,6 +9,18 @@ import type { Db } from "./types";
  */
 export const WHOLE_TABLES = ["duty_people", "duty_devices", "duty_codes", "duty_screens", "app_config"] as const;
 
+/** Ids from here up belong to the PC: rows it made while offline. No cloud sequence reaches them, and a copy from the cloud leaves them alone. */
+export const PC_OWN_FIRST_ID = 1_000_000_000;
+
+/** Of the whole-copied tables, the rows a copy keeps because the PC made them: entrance screens set up on the PC. */
+export const WHOLE_KEEP: Readonly<Record<string, string>> = { duty_screens: `id >= ${PC_OWN_FIRST_ID}` };
+
+/** Sets a table's id sequence so the next id the PC makes is above both its own ids and PC_OWN_FIRST_ID. */
+export const keepSequenceStatement = (table: string): Statement => ({
+  text: `select setval(pg_get_serial_sequence('"${table}"', 'id'), greatest(${PC_OWN_FIRST_ID}, coalesce((select max(id) from "${table}"), 0)))`,
+  params: [],
+});
+
 /** The rows of app_config that go to the PC. */
 export const APP_CONFIG_LIKE = "duty\\_%";
 export const APP_CONFIG_SELECT = `select * from app_config where key like '${APP_CONFIG_LIKE}'`;

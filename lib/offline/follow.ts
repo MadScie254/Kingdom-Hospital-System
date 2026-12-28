@@ -1,8 +1,9 @@
 import type { Statement } from "../server/restore-plan";
 import { copyAll } from "./copy";
-import { getState, setStateStatement } from "./state";
+import type { PcMode } from "./guard";
+import { getState, modeGuardStatement, setStateStatement } from "./state";
 import {
-  APP_CONFIG_SELECT, bulkLoadStatement, copyTables, insertRowsStatement, readRows, replaceAppConfig, tableOfCollection, WHOLE_TABLES,
+  APP_CONFIG_SELECT, bulkLoadStatement, copyTables, insertRowsStatement, readRows, replaceAppConfig, tableOfCollection, WHOLE_KEEP, WHOLE_TABLES,
 } from "./tables";
 import type { Db } from "./types";
 
@@ -36,7 +37,7 @@ export function touched(lines: ChangeLine[]): Touched {
  * tables the change list does not watch are copied whole. Everything is one transaction on the PC: it all happens or none of it does.
  * A position the cloud does not have, a gap in the change list, or more waiting lines than `limit` return `resync`: the caller runs a full copy.
  */
-export async function followOnce(cloud: Db, local: Db, limit = 5000): Promise<Followed> {
+export async function followOnce(cloud: Db, local: Db, limit = 5000, opts: { expect?: PcMode } = {}): Promise<Followed> {
   const at = await getState(local, "followed_pos");
   if (at === null) throw new Error("The PC has no copy of the cloud yet. Run the full copy first.");
   const from = Number(at);
@@ -64,10 +65,10 @@ export async function followOnce(cloud: Db, local: Db, limit = 5000): Promise<Fo
   const wholeRows = new Map<string, Record<string, any>[]>();
   for (const n of whole) wholeRows.set(n, await readRows(cloud, n === "app_config" ? APP_CONFIG_SELECT : `select * from "${n}"`));
 
-  const plan: Statement[] = [bulkLoadStatement()];
+  const plan: Statement[] = [modeGuardStatement(opts.expect ?? "following"), bulkLoadStatement()];
   for (const [table, set] of ids) plan.push({ text: `delete from "${table}" where id = any($1::bigint[])`, params: [[...set]] });
   for (const [table, found] of rows) plan.push(insertRowsStatement(table, found));
-  for (const n of whole) if (n !== "app_config") plan.push({ text: `delete from "${n}"`, params: [] });
+  for (const n of whole) if (n !== "app_config") plan.push({ text: WHOLE_KEEP[n] ? `delete from "${n}" where not (${WHOLE_KEEP[n]})` : `delete from "${n}"`, params: [] });
   for (const n of whole) {
     if (n === "app_config") plan.push(...replaceAppConfig(wholeRows.get(n)!));
     else if (wholeRows.get(n)!.length) plan.push(insertRowsStatement(n, wholeRows.get(n)!));
@@ -84,16 +85,16 @@ export async function followOnce(cloud: Db, local: Db, limit = 5000): Promise<Fo
  * on the same clash, and the nightly check, which only runs after a good cycle, could never repair it. `say` gets one line for each thing
  * done. Throws when the cloud cannot be read.
  */
-export async function catchUp(cloud: Db, local: Db, say: (line: string) => void = () => {}): Promise<void> {
+export async function catchUp(cloud: Db, local: Db, say: (line: string) => void = () => {}, opts: { expect?: PcMode } = {}): Promise<void> {
   const everything = async (reason: string) => {
     say(`follow: copying everything (${reason})`);
-    const c = await copyAll(cloud, local);
+    const c = await copyAll(cloud, local, opts);
     say(`copy: ${c.tables} tables, ${c.rows} rows, cloud position ${c.pos}`);
   };
   if ((await getState(local, "followed_pos")) === null) return everything("no copy yet");
   let r: Followed;
   try {
-    r = await followOnce(cloud, local);
+    r = await followOnce(cloud, local, undefined, opts);
   } catch (e: any) {
     // SQLSTATE class 23 is an integrity violation: only the PC's own inserts can raise it, never a read of the cloud
     if (typeof e?.code === "string" && e.code.startsWith("23")) return everything(`the changes clash with what the PC holds, ${e.code}`);

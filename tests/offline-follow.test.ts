@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
+import pg from "pg";
 import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
 import { catchUp, followOnce } from "../lib/offline/follow";
 import { currentMode } from "../lib/offline/guard";
 import { RETURNING_NOTE } from "../lib/offline/mode";
-import { getState, setState } from "../lib/offline/state";
+import { getState, isModeChanged, setState, setStateStatement } from "../lib/offline/state";
 import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
 import { copyTables, tableOfCollection } from "../lib/offline/tables";
 import type { Db } from "../lib/offline/types";
@@ -50,7 +51,91 @@ test("state is empty, then set, then replaced", { skip }, async () => {
 
 test("applying the PC tables twice is harmless", { skip }, async () => {
   await reset(pc, ["db/schema.sql", "db/offline.sql", "db/offline.sql"]);
-  assert.equal((await pc.query("select count(*)::int as n from offline_state"))[0].n, 0);
+  const rows = await pc.query("select key, value from offline_state");
+  assert.deepEqual(rows.map((r) => [r.key, r.value]), [["mode", "following"]]); // the mode row always exists: copies lock it
+});
+
+test("the list of changes to check exists on the PC, refuses a repeated entry and an unknown kind, and is not in the web app's schema", { skip }, async () => {
+  await fresh();
+  const add = async (dedupe: string, kind: string) => {
+    await pc.query(`insert into offline_review (dedupe, kind, collection, record_id, actor) values ($1, $2, 'patients', '7', 'ann@x.c')`, [dedupe, kind]);
+  };
+  await add("k1", "field");
+  await assert.rejects(add("k1", "field"), (e: any) => e.code === "23505");
+  await assert.rejects(add("k2", "bogus"), (e: any) => e.code === "23514");
+  for (const kind of ["gone", "kept", "rejected"]) await add(`k-${kind}`, kind);
+  assert.equal((await pc.query("select count(*)::int as n from offline_review"))[0].n, 4);
+  assert.equal((await cloud.query("select to_regclass('public.offline_review') is null as gone"))[0].gone, true);
+});
+
+test("a follow cycle waits for a take-over in progress, then refuses and leaves the PC as it was", { skip, timeout: 30000 }, async () => {
+  await fresh();
+  await cloud.query(`insert into patients (data) values ($1::jsonb)`, [JSON.stringify({ name: "Amina" })]);
+  await copyAll(cloud, pc);
+  await cloud.query(`insert into patients (data) values ($1::jsonb)`, [JSON.stringify({ name: "Baraka" })]);
+  const holder = new pg.Client({ connectionString: PC });
+  await holder.connect();
+  let run: Promise<{ error: any }> | undefined;
+  try {
+    await holder.query("begin");
+    await holder.query("select value from offline_state where key = 'mode' for update"); // a take-over has the row
+    let finished = false;
+    run = followOnce(cloud, pc).then(() => ({ error: null as any }), (error) => ({ error })).finally(() => { finished = true; });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(finished, false); // it waits for the take-over instead of racing it
+    await holder.query("update offline_state set value = 'offline' where key = 'mode'");
+    await holder.query("commit");
+  } finally {
+    await holder.end(); // a transaction left open by a failed assertion is rolled back here, so no lock is left behind
+  }
+  assert.ok(isModeChanged((await run!).error));
+  assert.equal((await pc.query("select count(*)::int as n from patients"))[0].n, 1); // nothing of the cycle was kept
+});
+
+test("a full copy runs only in the mode it expects, and runs its closing statements in the same transaction", { skip }, async () => {
+  await fresh();
+  await cloud.query(`insert into patients (data) values ($1::jsonb)`, [JSON.stringify({ name: "Amina" })]);
+  await assert.rejects(copyAll(cloud, pc, { expect: "returning" }), isModeChanged); // the row says following
+  assert.equal((await pc.query("select count(*)::int as n from patients"))[0].n, 0);
+  await setState(pc, "mode", "offline");
+  await assert.rejects(copyAll(cloud, pc), isModeChanged);
+  await setState(pc, "mode", "returning");
+  await assert.rejects(catchUp(cloud, pc), isModeChanged); // a refused cycle is not mistaken for a clash and copied in full
+  await copyAll(cloud, pc, { expect: "returning", after: [setStateStatement("probe", "yes"), setStateStatement("mode", "following")] });
+  assert.equal(await getState(pc, "probe"), "yes");
+  assert.equal(await getState(pc, "mode"), "following");
+  assert.equal((await pc.query("select count(*)::int as n from patients"))[0].n, 1);
+});
+
+test("the nightly check and the number top-up stand down when the PC is not following", { skip }, async () => {
+  await fresh();
+  await cloud.query(`insert into patients (data) values ($1::jsonb)`, [JSON.stringify({ name: "Amina" })]);
+  await copyAll(cloud, pc);
+  await pc.query(`delete from patients`); // a difference for the check to repair
+  await setState(pc, "mode", "offline");
+  await assert.rejects(checkTables(cloud, pc), isModeChanged);
+  assert.equal((await pc.query("select count(*)::int as n from patients"))[0].n, 0);
+  const seqBefore = (await cloud.query(`select last_value::text as v from patient_mrn_seq`))[0].v;
+  assert.deepEqual(await reserveIfNeeded(cloud, pc), []); // takes nothing, so no numbers are wasted
+  assert.equal((await cloud.query(`select last_value::text as v from patient_mrn_seq`))[0].v, seqBefore);
+});
+
+test("an entrance screen set up on the PC survives every copy, and its ids stay above the cloud's", { skip }, async () => {
+  await fresh();
+  await cloud.query(`insert into duty_screens (name) values ('Main gate'), ('Side gate')`);
+  await copyAll(cloud, pc);
+  const ids = async () => (await pc.query(`select id from duty_screens order by id`)).map((r) => r.id);
+  assert.deepEqual(await ids(), [1, 2]);
+  const own = (await pc.query(`insert into duty_screens (name) values ('PC gate') returning id`))[0].id;
+  assert.equal(own, 1000000001);
+  await followOnce(cloud, pc); // the small tables are replaced whole each cycle
+  assert.deepEqual(await ids(), [1, 2, 1000000001]);
+  await copyAll(cloud, pc);
+  assert.deepEqual(await ids(), [1, 2, 1000000001]);
+  assert.equal((await pc.query(`insert into duty_screens (name) values ('PC gate 2') returning id`))[0].id, 1000000002);
+  await cloud.query(`delete from duty_screens where id = 2`);
+  await followOnce(cloud, pc);
+  assert.deepEqual(await ids(), [1, 1000000001, 1000000002]); // a cloud screen that was removed goes, the PC's own stay
 });
 
 test("setup refuses a database that is not on this computer, before it connects", () => {

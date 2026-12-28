@@ -1,3 +1,4 @@
+import { getState, modeGuardStatement } from "./state";
 import type { Db } from "./types";
 
 /**
@@ -32,9 +33,12 @@ export async function takeBlock(cloud: Db, n: Numbered): Promise<Block> {
 /**
  * Takes a new block for each number the PC has none for, or has used more than half of, and sets the PC's sequence to run exactly through it.
  * When the block is used up the PC's sequence stops with an error and never hands out a number outside it. Returns the blocks taken.
+ * It takes nothing from the cloud unless the PC is following, so no numbers are wasted while the PC is offline or sending its work.
  */
 export async function reserveIfNeeded(cloud: Db, local: Db): Promise<Block[]> {
   const taken: Block[] = [];
+  const mode = await getState(local, "mode");
+  if (mode === "offline" || mode === "returning") return taken;
   for (const n of NUMBERED) {
     const [seq] = await local.query(`select last_value::text as last_value, is_called from "${n.seq}"`);
     const current = seq.is_called ? Number(seq.last_value) : Number(seq.last_value) - 1;
@@ -42,7 +46,9 @@ export async function reserveIfNeeded(cloud: Db, local: Db): Promise<Block[]> {
     if (held && remaining({ seq: n.seq, first: Number(held.first), last: Number(held.last) }, current) >= n.size / 2) continue;
     const block = await takeBlock(cloud, n);
     if (!Number.isSafeInteger(block.first) || !Number.isSafeInteger(block.last)) throw new Error(`The cloud gave an unusable block for ${n.seq}.`);
+    const guard = modeGuardStatement("following");
     await local.transaction([
+      local.query(guard.text, guard.params),
       local.query(`alter sequence "${n.seq}" start with ${block.first} minvalue ${block.first} maxvalue ${block.last} restart with ${block.first}`),
       local.query(
         `insert into offline_blocks (seq, first, last, taken_at) values ($1, $2, $3, now())

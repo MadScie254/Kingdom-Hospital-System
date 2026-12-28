@@ -1,10 +1,10 @@
 # Offline backup on a hospital PC: design
 
-Status: proposed on 28 December 2026, waiting for approval.
+Status: proposed on 28 December 2026 and changed the same day (SHA left off the PC, no working on the PC while the internet works). Waiting for approval.
 
 ## Intent
 
-When the internet or the cloud is down, staff keep working on one PC inside the hospital. When the internet returns, that work goes into the web app by itself. The web app stays the main system and does not change.
+When the internet or the cloud is down, staff keep working on one PC inside the hospital. When the internet returns, that work goes into the web app by itself. The web app stays the main system and does not change. In staff's words, the PC is the offline hospital system and the web app is the online hospital system.
 
 In the user's words: build the system into an exe file so it works offline; think about clocking in offline; "dont temper with web app let it stay"; the exe works as a backup when there is no network; "please manage the tokens".
 
@@ -12,7 +12,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 * One installer (.exe) for one Windows PC. Nothing else to install: the database is inside it.
 * While the internet works, the PC keeps a copy of the web app's records, at most 15 minutes old. Staff keep using the web app.
-* When the cloud cannot be reached, staff open the PC's address in a browser on any computer or phone on the hospital Wi-Fi and keep working: registration, visits, lab, pharmacy, billing, cash-up, and check in by staff number.
+* When the cloud cannot be reached, staff open the PC's address in a browser on any computer or phone on the hospital Wi-Fi and keep working: registration, visits, lab, pharmacy, billing, cash-up, and check in by staff number. Every role has its screens, from doctors to HR and administrators. Only SHA is left out (see Not in this version).
 * When the internet returns, the PC sends the offline work to the cloud by itself and goes back to being a read-only copy. Staff return to the web app.
 * Numbers given out offline (MRN, invoice, SHA claim, cash-up) never clash with numbers the web app gives out.
 * Nothing is lost or overwritten silently. Anything that clashes goes to a list for an administrator.
@@ -21,7 +21,9 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 * Any change to how the web app looks or works. Shared code may gain switches, but they are off in the web app.
 * Scanning with a phone while offline, because each phone would need linking to the PC first. Offline check in is by staff number on the entrance screen, and HR confirms these entries, as it does today.
-* SHA and DHA checks and claims, and email alerts. They need the internet, so they wait for the web app.
+* SHA and DHA (eligibility checks, consent, claims). On the PC these screens show a note: "SHA will soon be available on the offline hospital system. For SHA, use the online hospital system (the web app)." The `/api/hie` routes answer with the same note. Fields that only store data, such as a patient's SHA number or an invoice's payer, stay, so billing works. A SHA bill made offline is saved, goes up to the cloud, and its claim is sent from the web app.
+* Email alerts. They need the internet, so they wait for the web app.
+* Working on the PC while the internet works. The PC stays read-only while the cloud can be reached. It could be added later as a stage of its own.
 * Automatic updates. A new installer is downloaded and run by hand, and the data is kept.
 * A secure (https) address on the Wi-Fi, which needs a web address the hospital owns. Version 1 uses http (see Security).
 * Reaching the PC from outside the hospital.
@@ -64,11 +66,11 @@ In the user's words: build the system into an exe file so it works offline; thin
 * Every 15 minutes from 06:00 to 22:00, and every 2 hours at night, the PC reads what changed in the cloud since its last copy. Record tables and staff accounts are taken from the audit change list (`audit_changes`, which already records every change to them). Small tables with no change records, such as `duty_people` and `app_config`, are copied whole. The PC writes these with `app.bulk_load = on`, so its own audit trail does not count them as its own changes.
 * Reserved numbers: while online, the PC moves each cloud sequence on by a block and keeps that block for offline use. For example, 200 MRNs, 1,000 invoice numbers and 5,000 ids per table. A block is taken under a short table lock, so no web app record can land inside it. A new block is taken when less than half of the old one is left. The web app sees a jump in its numbering when a block is taken. That is its only visible effect.
 * Once a night the PC compares a row count and a checksum for each table with the cloud, and copies again any table that differs. This catches what the change list cannot, such as a restore or a bulk load.
-* While the cloud can be reached, the PC is read-only. Every page says "The internet is working. Use the web app." with a link.
+* While the cloud can be reached, the PC is read-only. Every page says "The internet is working. Use the online hospital system (the web app)." with a link.
 
 ### Offline
 
-* The PC switches to offline when the cloud has not answered for 2 minutes. It checks every 30 seconds. A banner says "Offline: working on the hospital PC, copy from <time>".
+* The PC switches to offline when the cloud has not answered for 2 minutes. It checks every 30 seconds. A banner says "Offline hospital system: working on the hospital PC, copy from <time>".
 * Staff sign in with the same email and password as in the web app, because the accounts are copied.
 * All record work is allowed. New numbers and ids come from the reserved blocks.
 * The PC's own audit trail records everything, in a chain of its own.
@@ -105,7 +107,7 @@ In the user's words: build the system into an exe file so it works offline; thin
 
 Written tokens, then my working time. The basis: the audit log took about 0.45 million written tokens and 1.5 hours.
 
-1. Run on a plain PC: a Node build, a local PostgreSQL and the backup switch. About 0.25 to 0.4 million, 1 to 1.5 hours.
+1. Run on a plain PC: a Node build, a local PostgreSQL, the backup switch, and the note that replaces the SHA screens. About 0.25 to 0.4 million, 1 to 1.5 hours.
 2. Following the web app, with reserved numbers. About 0.3 to 0.5 million, 1 to 2 hours.
 3. The offline switch, sending the work back, and the list of changes to check. About 0.6 to 1 million, 2 to 3.5 hours.
 4. The Windows installer, the setup page and the staff guide. About 0.3 to 0.5 million, 1.5 to 3 hours.
@@ -140,3 +142,5 @@ The total is about 1.7 to 2.8 million written tokens and 6.5 to 11.5 hours, over
 * Night copies every 2 hours, and a checksum check once a night.
 * A hand switch, "Work offline now", for an administrator.
 * An hourly file of the offline changes, saved to a second folder if one is set.
+* SHA is not on the PC. Its screens show a note that SHA will soon be available there, and point to the web app.
+* The PC is read-only while the internet works. Working on the PC then is left out.

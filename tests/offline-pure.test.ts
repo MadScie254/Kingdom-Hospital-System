@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,12 +11,14 @@ import { PcBanner } from "../components/pc-banner";
 import { touched } from "../lib/offline/follow";
 import { guardWrite, refusal, writeBlocked } from "../lib/offline/guard";
 import { FOLLOW_NOTE, offlinePc, ONLINE_ONLY_NOTE, RETURNING_NOTE, SHA_NOTE, shaLabel } from "../lib/offline/mode";
+import { decide, OFFLINE_AFTER_MS, probeDb, probeWeb, unreachable } from "../lib/offline/probe";
 import { redact } from "../lib/offline/redact";
 import { NUMBERED, remaining } from "../lib/offline/reserve";
 import { checkDue, nextDelayMs } from "../lib/offline/schedule";
 import { COLLECTIONS, TABLE } from "../lib/collections";
 import { clearCookie, sessionCookie } from "../lib/server/auth";
 import { setCookie } from "../lib/server/duty/tokens";
+import type { Db } from "../lib/offline/types";
 import { sameDatabase } from "../scripts/connect";
 
 const flag = (v?: string) => {
@@ -222,4 +226,87 @@ test("the cloud login for the PC reads what the PC copies, only that, and cannot
   for (const left of ["hie_", "password_resets", "email_log", "audit_log", "duty_attempts"]) assert.equal(code.includes(left), false, left);
   assert.match(sql, /^-- /); // the first line says what the file is and that it is run by hand
   assert.match(code, /create role kh_pc login password 'REPLACE-WITH/i);
+});
+
+test("the PC takes over after two minutes without an answer, and not before", () => {
+  const up = { mode: "following" as const, reason: "auto" as const, okRun: 0, web: true, db: null as boolean | null };
+  assert.equal(OFFLINE_AFTER_MS, 120_000);
+  assert.deepEqual(decide({ ...up, now: 0, downSince: null }), { action: "stay", downSince: null, okRun: 0 });
+  assert.deepEqual(decide({ ...up, web: false, now: 0, downSince: null }), { action: "stay", downSince: 0, okRun: 0 });
+  assert.deepEqual(decide({ ...up, web: false, now: 90_000, downSince: 0 }), { action: "stay", downSince: 0, okRun: 0 });
+  assert.equal(decide({ ...up, web: false, now: 120_000, downSince: 0 }).action, "takeover");
+  assert.deepEqual(decide({ ...up, web: true, now: 60_000, downSince: 0 }), { action: "stay", downSince: null, okRun: 0 }); // an answer starts the count again
+  assert.deepEqual(decide({ ...up, db: false, now: 10, downSince: null }), { action: "stay", downSince: 10, okRun: 0 }); // the web app answers, the database does not
+  assert.equal(decide({ ...up, db: false, now: 130_010, downSince: 10 }).action, "takeover");
+  assert.equal(decide({ ...up, db: true, now: 5, downSince: 0 }).downSince, null);
+  assert.equal(decide({ ...up, web: false, now: 0, downSince: null, offlineAfterMs: 0 }).action, "takeover"); // the wait can be shortened for a smoke test
+});
+
+test("an automatic outage ends after two answers in a row, a manual one never ends by itself", () => {
+  const off = { mode: "offline" as const, reason: "auto" as const, downSince: null, web: true, db: true as boolean | null };
+  const one = decide({ ...off, now: 0, okRun: 0 });
+  assert.deepEqual(one, { action: "stay", downSince: null, okRun: 1 });
+  assert.equal(decide({ ...off, now: 30_000, okRun: one.okRun }).action, "return");
+  assert.deepEqual(decide({ ...off, now: 30_000, okRun: 1, web: false }), { action: "stay", downSince: null, okRun: 0 }); // one miss starts the count again
+  assert.equal(decide({ ...off, now: 30_000, okRun: 1, db: false }).okRun, 0);
+  assert.equal(decide({ ...off, now: 30_000, okRun: 1, db: null }).okRun, 0); // a database nobody asked is not an answer
+  for (const okRun of [0, 1, 5]) assert.equal(decide({ ...off, reason: "manual", now: 1, okRun }).action, "stay");
+  assert.equal(decide({ ...off, mode: "returning", now: 1, okRun: 9 }).action, "stay");
+});
+
+test("a lost connection is told from a refused statement", () => {
+  const lost = [{ code: "ECONNREFUSED" }, { cause: { code: "ENOTFOUND" } }, new TypeError("fetch failed"), { code: "57P01" },
+    Object.assign(new Error("Error connecting to database"), { sourceError: new TypeError("fetch failed") })];
+  for (const e of lost) assert.equal(unreachable(e), true, String((e as Error).message ?? JSON.stringify(e)));
+  const refused = [{ code: "42501" }, { code: "57014", message: "canceling statement due to statement timeout" }, new Error("syntax error"), null, undefined, "fetch failed"];
+  for (const e of refused) assert.equal(unreachable(e), false);
+});
+
+test("a database that refuses the statement is not a lost connection", async () => {
+  const refuses = { query: () => Promise.reject(Object.assign(new Error("permission denied"), { code: "42501" })) } as unknown as Db;
+  assert.equal(await probeDb(refuses), null);
+  const gone = { query: () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })) } as unknown as Db;
+  assert.equal(await probeDb(gone), false);
+  assert.equal(await probeDb({ query: async () => [{ "?column?": 1 }] } as unknown as Db), true);
+});
+
+const serve = async (handler: (req: IncomingMessage, res: ServerResponse) => void) => {
+  const server = createServer(handler);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); },
+  };
+};
+
+test("the web app counts as up only when its robots page answers 200 with robots text", async () => {
+  let status = 200;
+  let body = "User-agent: *\nAllow: /\n";
+  let location = "";
+  let path = "";
+  const s = await serve((req, res) => { path = req.url || ""; if (location) res.setHeader("location", location); res.statusCode = status; res.end(body); });
+  try {
+    assert.equal(await probeWeb(s.url), true);
+    assert.equal(path, "/robots.txt");
+    status = 500;
+    assert.equal(await probeWeb(s.url), false);
+    status = 200; body = "<html>Sign in to the hospital Wi-Fi</html>";
+    assert.equal(await probeWeb(s.url), false); // a network's own sign-in page is not the web app
+    status = 302; location = "https://elsewhere.example/robots.txt"; body = "User-agent: *";
+    assert.equal(await probeWeb(s.url), false); // a redirect is never followed to another host
+  } finally {
+    await s.close();
+  }
+  assert.equal(await probeWeb(s.url), false); // nothing listens there now
+});
+
+test("a web app that never answers is down after the timeout, not after a minute", async () => {
+  const s = await serve(() => {});
+  try {
+    const started = Date.now();
+    assert.equal(await probeWeb(s.url, { timeoutMs: 200 }), false);
+    assert.ok(Date.now() - started < 2000);
+  } finally {
+    await s.close();
+  }
 });

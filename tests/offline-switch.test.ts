@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import pg from "pg";
 import { TABLE } from "../lib/collections";
+import { probeDb } from "../lib/offline/probe";
 import { finishStatements, KEYS, resumeOffline, startReturn, takeOver } from "../lib/offline/switch";
 import { getState, setState } from "../lib/offline/state";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
@@ -116,4 +117,14 @@ test("a take-over waits for a copy that is running", { skip, timeout: 30000 }, a
   }
   await run;
   assert.equal(await getState(pc, "mode"), "offline");
+});
+
+test("the database probe says true for a database that answers and false for one that is not there", { skip }, async () => {
+  assert.equal(await probeDb(pc), true);
+  const gone = pgConnect("postgresql://root@localhost:1/x");
+  try {
+    assert.equal(await probeDb(gone), false);
+  } finally {
+    await gone.end();
+  }
 });

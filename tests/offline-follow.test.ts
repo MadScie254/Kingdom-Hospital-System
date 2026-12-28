@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
 import { checkTables } from "../lib/offline/check";
 import { copyAll } from "../lib/offline/copy";
-import { followOnce } from "../lib/offline/follow";
+import { catchUp, followOnce } from "../lib/offline/follow";
 import { currentMode } from "../lib/offline/guard";
 import { getState, setState } from "../lib/offline/state";
 import { NUMBERED, reserveIfNeeded, takeBlock } from "../lib/offline/reserve";
@@ -384,4 +384,30 @@ test("the PC mode comes from offline_state, is cached for five seconds, and fall
     process.env.DATABASE_URL = "postgresql://root@localhost/kh_missing_it?host=/var/run/postgresql"; // cannot be read
     assert.equal(await currentMode(0), "following");
   });
+});
+
+test("a change that clashes with what the PC holds is cured by a full copy, not by failing every cycle", { skip }, async () => {
+  await fresh();
+  await cloud.query(`insert into app_users (email, name, role, password_hash) values ('old@x.c', 'A', 'admin', crypt('pw', gen_salt('bf', 4)))`);
+  await copyAll(cloud, pc);
+  // the PC holds a user the cloud no longer has, with the e-mail address the cloud's user changes to
+  await pc.query(`insert into app_users (id, email, name, role, password_hash) values (77, 'new@x.c', 'Stale', 'admin', 'x')`);
+  await cloud.query(`update app_users set email = 'new@x.c'`);
+  await assert.rejects(followOnce(cloud, pc), (e: any) => e.code === "23505"); // the follower alone fails on it, every cycle
+  const said: string[] = [];
+  await catchUp(cloud, pc, (l) => said.push(l));
+  assert.match(said.join("\n"), /copying everything .*clash/);
+  await same(`select id, email from app_users order by id`);
+});
+
+test("catching up with nothing to do says so, and with no copy yet copies everything", { skip }, async () => {
+  await fresh();
+  await addPatient("A");
+  const said: string[] = [];
+  await catchUp(cloud, pc, (l) => said.push(l)); // no copy yet
+  assert.match(said.join("\n"), /copying everything \(no copy yet\)/);
+  assert.equal((await pc.query(`select count(*)::int as n from patients`))[0].n, 1);
+  said.length = 0;
+  await catchUp(cloud, pc, (l) => said.push(l));
+  assert.deepEqual(said, [`follow: 0 changes, 0 tables, cloud position ${await getState(pc, "followed_pos")}`]);
 });

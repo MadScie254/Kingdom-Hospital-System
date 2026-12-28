@@ -1,4 +1,5 @@
 import type { Statement } from "../server/restore-plan";
+import { copyAll } from "./copy";
 import { getState, setStateStatement } from "./state";
 import {
   APP_CONFIG_SELECT, bulkLoadStatement, copyTables, insertRowsStatement, readRows, replaceAppConfig, tableOfCollection, WHOLE_TABLES,
@@ -75,4 +76,29 @@ export async function followOnce(cloud: Db, local: Db, limit = 5000): Promise<Fo
   plan.push(setStateStatement("followed_pos", String(pos)), setStateStatement("copied_at", new Date().toISOString()));
   await local.transaction(plan.map((s) => local.query(s.text, s.params)));
   return { resync: false, lines: lines.length, tables: ids.size, pos };
+}
+
+/**
+ * One follow step: copies what changed, or everything when there is no copy yet, when followOnce asks for one, or when the changes clash
+ * with something the PC holds (a unique value left behind by a change nobody recorded). Without that last case every cycle would fail
+ * on the same clash, and the nightly check, which only runs after a good cycle, could never repair it. `say` gets one line for each thing
+ * done. Throws when the cloud cannot be read.
+ */
+export async function catchUp(cloud: Db, local: Db, say: (line: string) => void = () => {}): Promise<void> {
+  const everything = async (reason: string) => {
+    say(`follow: copying everything (${reason})`);
+    const c = await copyAll(cloud, local);
+    say(`copy: ${c.tables} tables, ${c.rows} rows, cloud position ${c.pos}`);
+  };
+  if ((await getState(local, "followed_pos")) === null) return everything("no copy yet");
+  let r: Followed;
+  try {
+    r = await followOnce(cloud, local);
+  } catch (e: any) {
+    // SQLSTATE class 23 is an integrity violation: only the PC's own inserts can raise it, never a read of the cloud
+    if (typeof e?.code === "string" && e.code.startsWith("23")) return everything(`the changes clash with what the PC holds, ${e.code}`);
+    throw e;
+  }
+  if (r.resync) return everything(r.why);
+  say(`follow: ${r.lines} changes, ${r.tables} tables, cloud position ${r.pos}`);
 }

@@ -96,6 +96,7 @@ test("writes are refused while following, except sign in and out", () => {
   assert.equal(writeBlocked("POST", "/api/login", "following", true), false);
   assert.equal(writeBlocked("POST", "/api/logout", "following", true), false);
   assert.equal(writeBlocked("POST", "/api/hie/eligibility", "following", true), false); // SHA answers with its own note
+  assert.equal(writeBlocked("POST", "/api/audit/access", "following", true), false); // the log of who opened a record writes only the PC's own audit log
   assert.equal(writeBlocked("POST", "/api/loginx", "following", true), true); // the allowed paths are exact, not prefixes
   assert.equal(writeBlocked("POST", "/api/records/patients", "offline", true), false);
   assert.equal(writeBlocked("POST", "/api/records/patients", "following", false), false);

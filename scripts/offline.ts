@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { copyAll } from "../lib/offline/copy";
 import { checkTables } from "../lib/offline/check";
-import { followOnce } from "../lib/offline/follow";
+import { catchUp } from "../lib/offline/follow";
 import { redact } from "../lib/offline/redact";
 import { reserveIfNeeded } from "../lib/offline/reserve";
 import { checkDue, nextDelayMs } from "../lib/offline/schedule";
@@ -67,20 +67,6 @@ const fullCopy = async (cloud: Db, local: Db) => {
   line(`copy: ${c.tables} tables, ${c.rows} rows, cloud position ${c.pos}`);
 };
 
-/** Copies what changed, or everything when there is no copy yet or the follower asks for one. Throws when the cloud cannot be read. */
-async function catchUp(cloud: Db, local: Db) {
-  if ((await getState(local, "followed_pos")) === null) {
-    line("follow: no copy yet, copying everything");
-    return fullCopy(cloud, local);
-  }
-  const r = await followOnce(cloud, local);
-  if (r.resync) {
-    line(`follow: copying everything again (${r.why})`);
-    return fullCopy(cloud, local);
-  }
-  line(`follow: ${r.lines} changes, ${r.tables} tables, cloud position ${r.pos}`);
-}
-
 async function numbers(cloud: Db, local: Db) {
   for (const b of await reserveIfNeeded(cloud, local)) line(`numbers: ${b.seq} from ${b.first} to ${b.last}`);
 }
@@ -103,7 +89,7 @@ async function copy() {
 
 /** One cycle. A step that fails is logged and the next steps still get their turn, except that a cloud that cannot be read ends the cycle. */
 async function cycle(cloud: Db, local: Db, secrets: string[]) {
-  try { await catchUp(cloud, local); } catch (e) { return line(`follow: could not copy, will try again later (${why(e, secrets)})`); }
+  try { await catchUp(cloud, local, line); } catch (e) { return line(`follow: could not copy, will try again later (${why(e, secrets)})`); }
   try { await numbers(cloud, local); } catch (e) { line(`numbers: could not take a block (${why(e, secrets)})`); }
   try {
     const last = await getState(local, "checked_at");
@@ -140,7 +126,7 @@ async function follow() {
 async function check() {
   const { cloud, local, secrets, end } = open();
   try {
-    try { await catchUp(cloud, local); } catch (e) { return fail(`The cloud could not be read: ${why(e, secrets)}`); }
+    try { await catchUp(cloud, local, line); } catch (e) { return fail(`The copy could not catch up before the check: ${why(e, secrets)}`); }
     await nightlyCheck(cloud, local);
   } finally {
     await end();

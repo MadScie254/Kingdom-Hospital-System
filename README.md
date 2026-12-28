@@ -192,7 +192,7 @@ What is built so far (stages 1 and 2):
 
 - **Runs on a PC.** `npm run pc:build` makes the PC build (`NEXT_PUBLIC_KH_OFFLINE_PC=1`). It talks to the PC's own PostgreSQL through `DATABASE_URL` (node-postgres, not the Neon driver) and sets its cookies without `Secure`, because the PC serves plain http on the hospital's network. The web build never contains that code.
 - **SHA is left out.** On the PC the SHA screens and calls answer "SHA will soon be available on the offline hospital system" and point to the web app. Billing and everything else stay.
-- **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out, with a banner: "The internet is working. Use the online hospital system (the web app)."
+- **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out and the log of who opened a record (which writes only the PC's own audit log), with a banner: "The internet is working. Use the online hospital system (the web app)."
 - **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number.
 
 The commands read two addresses: `CLOUD_DATABASE_URL` (the web app's database; only read, apart from taking number blocks) and `LOCAL_DATABASE_URL` (the PC's own; refused unless it is on this computer). The two must be different databases. The log shows counts and positions only, never an address or a password.

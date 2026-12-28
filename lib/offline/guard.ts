@@ -4,10 +4,11 @@ import { FOLLOW_NOTE, offlinePc } from "./mode";
 export type PcMode = "following" | "offline";
 
 /**
- * Paths that still work while the PC follows: signing in and out, and SHA, which answers with its own note on the PC in every mode, so
- * the guard leaves it alone. A path ending in "/" allows everything under it; the others are exact.
+ * Paths that still work while the PC follows: signing in and out; the log of who opened a record or file, which writes only this PC's own
+ * audit log, so a record opened on the PC is never left unlogged; and SHA, which answers with its own note on the PC in every mode, so the
+ * guard leaves it alone. A path ending in "/" allows everything under it; the others are exact.
  */
-export const ALLOWED_WHILE_FOLLOWING: readonly string[] = ["/api/login", "/api/logout", "/api/hie/"];
+export const ALLOWED_WHILE_FOLLOWING: readonly string[] = ["/api/login", "/api/logout", "/api/audit/access", "/api/hie/"];
 
 const WRITES = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 

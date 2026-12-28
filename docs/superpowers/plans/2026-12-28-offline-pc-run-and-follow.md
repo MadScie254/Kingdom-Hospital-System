@@ -390,7 +390,7 @@ Each test starts from a clean pair (`reset` both, `copyAll`). The second test re
 - Produces:
 ```ts
 export type PcMode = "following" | "offline";
-export const ALLOWED_WHILE_FOLLOWING: readonly string[];   // "/api/login", "/api/logout" and the prefix "/api/hie/" (SHA answers with its own note in every mode, so the guard leaves it alone)
+export const ALLOWED_WHILE_FOLLOWING: readonly string[];   // "/api/login", "/api/logout", "/api/audit/access" (the log of who opened a record writes only the PC's own audit log, so it must keep working) and the prefix "/api/hie/" (SHA answers with its own note in every mode, so the guard leaves it alone)
 export function writeBlocked(method: string, pathname: string, mode: PcMode, pc?: boolean): boolean;   // pc defaults to offlinePc()
 export async function currentMode(): Promise<PcMode>;       // offline_state "mode" through sql(), cached 5 seconds, "following" when unset or unreadable
 export async function guardWrite(req: Request, mode?: () => Promise<PcMode>): Promise<Response | null>;   // a 409 with FOLLOW_NOTE, or null

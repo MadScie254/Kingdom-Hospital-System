@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { type MainIO, main } from "../lib/pc/main";
 import { FakeWindows, MemFs } from "./helpers/pc-fake";
+import { zipOf } from "./zip-fixture";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -30,7 +32,7 @@ async function cli(argv: string[], io: MainIO = {}) {
 test("the help text names every command", async () => {
   const r = await cli(["--help"]);
   assert.equal(r.code, 0);
-  for (const word of ["install", "app", "engine", "precheck", "uninstall", "diagnose", "push-file", "--delete-data", "--pause", "--data", "--program", "--version"]) assert.ok(r.out.includes(word), `the help mentions ${word}`);
+  for (const word of ["install", "app", "engine", "precheck", "uninstall", "diagnose", "push-file", "desktop", "--near", "--delete-data", "--pause", "--data", "--program", "--version"]) assert.ok(r.out.includes(word), `the help mentions ${word}`);
 });
 
 test("an unknown command is code 1 and the help text", async () => {
@@ -124,4 +126,46 @@ test("push-file without a file name is a plain message and code 2", async () => 
   const r = await cli(["push-file", "--program", join(dir, "program"), "--data", join(dir, "data")]);
   assert.equal(r.code, 2);
   assert.match(r.err, /Give the file/);
+});
+
+/** A program folder with what the `desktop` command needs, and a data folder of an installed PC. */
+function desktopPc(urls: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "kh-main-desktop-"));
+  dirs.push(root);
+  const program = join(root, "program");
+  const data = join(root, "data");
+  const near = join(root, "usb");
+  for (const d of [join(program, "desktop-app"), join(data, "config"), near]) mkdirSync(d, { recursive: true });
+  const zip = zipOf([{ name: "electron.exe", data: "not a real program" }]);
+  writeFileSync(join(program, "desktop-app", "main.js"), "// window");
+  writeFileSync(join(program, "desktop-app", "kingdom-hospital.ico"), "icon");
+  writeFileSync(join(program, "desktop-pin.json"), JSON.stringify({ electron: "1.2.3", file: "electron.zip", sha256: createHash("sha256").update(zip).digest("hex"), size: zip.length, urls }));
+  const installed = () => writeFileSync(join(data, "config", "install.json"), JSON.stringify({ version: "0.2.0", port: 8080, internalPort: 3811, pgPort: 54329 }));
+  return { program, data, near, zip, installed, argv: ["desktop", "--program", program, "--data", data] };
+}
+
+test("desktop on a PC that is not installed is a plain message and code 2", async () => {
+  const p = desktopPc([]);
+  const r = await cli(p.argv);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /not installed/);
+});
+
+test("desktop uses the zip in the folder given with --near and the port of this PC", async () => {
+  const p = desktopPc([]);
+  p.installed();
+  writeFileSync(join(p.near, "electron.zip"), p.zip);
+  const r = await cli([...p.argv, "--near", p.near]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(existsSync(join(p.program, "desktop", "Kingdom Hospital.exe")), true);
+  assert.equal(JSON.parse(readFileSync(join(p.program, "desktop", "resources", "app", "settings.json"), "utf8")).port, 8080);
+});
+
+test("desktop says in one line why the program could not be downloaded, with code 1", async () => {
+  const p = desktopPc(["http://127.0.0.1:1/electron.zip"]);
+  p.installed();
+  const r = await cli([...p.argv, "--near", p.near]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /could not be downloaded/);
+  assert.equal(r.err.trim().split("\n").length, 1);
 });

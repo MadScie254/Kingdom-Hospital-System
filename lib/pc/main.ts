@@ -2,7 +2,9 @@
  * The Kingdom Hospital PC tool: the one program the installer, the services and the Start Menu shortcuts run.
  * It is bundled with esbuild into installer/stage/pc/pc.cjs. Commands are added by the tasks that need them.
  */
-import { resolve, win32 } from "node:path";
+import { join, resolve, win32 } from "node:path";
+import { readInstallInfo } from "./config";
+import { DesktopError, installDesktop, readDesktopPin } from "./desktop";
 import { diagnose, pauseForEnter } from "./diagnose";
 import { InstallError, runInstall } from "./install";
 import { ConfigError, runEngineLauncher, runPushFile, startApp } from "./launch";
@@ -16,6 +18,7 @@ export const USAGE = `Kingdom Hospital PC tool
 Commands:
   install    set up this PC: folders, database, services, firewall (the installer runs this; needs --version <number>)
   precheck   may an install go over this PC? Exit code 0 yes, 10 it is working offline, 11 its state could not be read (the installer runs this)
+  desktop    get the desktop program (the installer runs this; --near <folder> looks there for an Electron zip first)
   uninstall  remove the services and the firewall rule; the data folder stays unless --delete-data is given (the uninstaller runs this)
   diagnose   save a diagnostics file on the Desktop for whoever supports this PC (--pause keeps the window open)
   push-file <file>   send a saved file of offline work (offline-changes-*.json) to the web app
@@ -89,6 +92,20 @@ const COMMANDS: Record<string, Command> = {
     const r = await precheck({ paths, runner: io.runner ?? realRunner(), flavor: hostFlavor });
     console.log(r.message);
     return r.code;
+  },
+  desktop: async (paths, args) => {
+    const info = await readInstallInfo(paths);
+    if (!info) throw new ConfigError("This PC is not installed yet. Run the installer.");
+    try {
+      const pin = await readDesktopPin(paths);
+      const near = args.values.near;
+      await installDesktop({ paths, pin, port: info.port, zip: near ? join(near, pin.file) : undefined, log: (line) => console.log(line) });
+      return 0;
+    } catch (e) {
+      // The system itself is installed and working: only the program is missing, and the icon then opens the browser.
+      console.error(e instanceof DesktopError ? e.message : `The desktop program could not be set up (${e instanceof Error ? e.message : String(e)}).`);
+      return 1;
+    }
   },
   uninstall: async (paths, args, io) => {
     try {

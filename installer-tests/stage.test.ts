@@ -83,6 +83,7 @@ describe("the stage folder", () => {
       "pc/pc.cjs", "pc/engine.cjs",
       "sql/schema.sql", "sql/offline.sql",
       "guide.html", "THIRD-PARTY.txt", "kingdom-hospital.ico",
+      "desktop-app/main.js", "desktop-app/package.json", "desktop-app/kingdom-hospital.ico", "desktop-pin.json",
     ];
     for (const rel of need) assert.ok(existsSync(join(out, rel)), `missing: ${rel}`);
     const pgCopies = readdirSync(join(out, "app", ".next", "node_modules")).filter((n) => n.startsWith("pg-"));
@@ -113,6 +114,15 @@ describe("the stage folder", () => {
     const { scanned, hits } = scanForSecrets(out);
     assert.ok(scanned > 500, `scanned only ${scanned} files`);
     assert.deepEqual(hits, []);
+  });
+
+  test("the desktop program's own files are ready to be put into Electron", () => {
+    const pkg = JSON.parse(readFileSync(join(out, "desktop-app", "package.json"), "utf8"));
+    assert.deepEqual(pkg, { name: "kingdom-hospital", productName: "Kingdom Hospital", version: versions.installer, main: "main.js" });
+    const main = readFileSync(join(out, "desktop-app", "main.js"), "utf8");
+    assert.match(main, /require\("electron"\)/, "Electron is what runs it, not part of the bundle");
+    assert.ok(main.length < 40_000, `main.js is ${main.length} bytes: something large was bundled into it`);
+    assert.deepEqual(JSON.parse(readFileSync(join(out, "desktop-pin.json"), "utf8")), versions.desktop);
   });
 
   test("the bundled tools start", () => {

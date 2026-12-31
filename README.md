@@ -244,7 +244,9 @@ npx tsx scripts/offline.ts check          # catch up, then compare every table w
 
 ### Installing on the hospital PC
 
-**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW), the staff guide and the hospital's icon. On the PC it puts an icon called Kingdom Hospital on the desktop and in the Start menu: it opens the system in a window of its own (Microsoft Edge, else Google Chrome, as an app; a plain web shortcut when neither is there). It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
+**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW), the staff guide, the hospital's icon and the desktop program's own code (`lib/desktop`). On the PC it puts an icon called Kingdom Hospital on the desktop and in the Start menu. It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
+
+**The desktop program.** The icon opens `Kingdom Hospital.exe`, an [Electron](https://www.electronjs.org) window onto the server on the PC (it holds no data; phones and other computers keep using the browser). Electron is not inside the installer: during the install the PC tool downloads the pinned version (about 150 MB, `desktop` in `installer/versions.json`), uses it only if its SHA-256 matches, unpacks it into `desktop\` and gives it the hospital's name and icon. A copy of the zip placed next to the setup file is used instead. If there is no internet, the install still succeeds and the icon opens the system in a window of Microsoft Edge or Google Chrome (a plain web shortcut when neither is there); running the installer again gets the program. An update keeps the downloaded Electron and replaces only the hospital's own files.
 
 **Building it.** Linux only; Windows is not needed. The two tools are not part of the project and a new container does not have them:
 
@@ -255,7 +257,7 @@ npm run installer:build    # fetches the Windows pieces from npm (cached in inst
 npm run installer:test     # the same steps with checks: the stage, the installer's size and contents, no secret inside, the database set-up
 ```
 
-The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written to `dist/`. `npm run installer:test` is separate from `npm test` because it builds the app, downloads about 140 MB (once, then cached) and runs `makensis`; it takes about four minutes. Its database checks need `PGTEST_CLOUD` and `PGTEST_PC` (two local databases, as for the offline tests); without them those checks are skipped. `installer/versions.json` pins the three Windows pieces with their npm integrity hashes, and holds the installer's version, which is also the file version Windows shows.
+The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written to `dist/`. `npm run installer:test` is separate from `npm test` because it builds the app, downloads about 290 MB (once, then cached) and runs `makensis`; it takes about four minutes. Its database checks need `PGTEST_CLOUD` and `PGTEST_PC` (two local databases, as for the offline tests); without them those checks are skipped. `installer/versions.json` pins the three Windows pieces with their npm integrity hashes and the Electron download with its SHA-256 (it must match the `electron` dev dependency; a test checks it), and holds the installer's version, which is also the file version Windows shows.
 
 **On the PC** (Windows 10 or 11, 64-bit). The installer needs administrator rights, and Windows shows "unknown publisher" once, because the installer is not signed.
 
@@ -272,6 +274,7 @@ The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written t
 | --- | --- |
 | `install --version <n>` | sets up the PC (the installer runs it; safe to repeat) |
 | `precheck` | may an install go over this PC? Exit code 0 yes, 10 it is working offline, 11 its state could not be read |
+| `desktop [--near <folder>]` | gets the desktop program, or refreshes it after an update (the installer runs it); `--near` looks in that folder for the Electron zip first |
 | `uninstall [--delete-data]` | removes the services and the firewall rule; the data stays unless `--delete-data` is given |
 | `diagnose [--pause]` | saves a diagnostics file on the Desktop: ports, services, the names of the settings, the PC database's state, disk space, who may open what and the end of each log. No passwords |
 | `push-file <file>` | sends a saved file of offline work to the web app |
@@ -279,7 +282,7 @@ The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written t
 
 **Still open.**
 
-- The installer has never run on a real Windows PC. The first install is the first real test of the services, the folder permissions and the firewall rule.
+- The installer and the desktop program have never run on a real Windows PC. The program was run on Linux with the same Electron version, and the Windows download was checked and edited there. The first install is the first real test of the exe, the services, the folder permissions and the firewall rule.
 - The PC's login on the cloud, `kh_pc`, exists on the real database (made on 28 December 2026 from `docs/offline/pc-role.sql`). Its password is not in the repository; it goes only into the PC's setup page.
 - The installer is not published and not signed, and there are no automatic updates. Version 1 serves plain http on the hospital's network.
 

@@ -58,14 +58,14 @@ Var DeleteBox
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Kingdom Hospital offline hospital system"
-!define MUI_WELCOMEPAGE_TEXT "This sets up the offline hospital system on this PC. It keeps a copy of the web app's data here and takes over when the internet is down, so staff can go on working.$\r$\n$\r$\nEverything it needs is inside this installer.$\r$\n$\r$\nThis installer is not signed, so Windows may have said 'unknown publisher' when you started it. That is expected: click 'More info', then 'Run anyway'.$\r$\n$\r$\nClick Install to begin."
+!define MUI_WELCOMEPAGE_TEXT "This sets up the offline hospital system on this PC. It keeps a copy of the web app's data here and takes over when the internet is down, so staff can go on working.$\r$\n$\r$\nThe hospital system is inside this installer. The desktop program (about 150 MB) is downloaded from the internet during the setup.$\r$\n$\r$\nThis installer is not signed, so Windows may have said 'unknown publisher' when you started it. That is expected: click 'More info', then 'Run anyway'.$\r$\n$\r$\nClick Install to begin."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_FINISHPAGE_TITLE "Kingdom Hospital is installed"
-!define MUI_FINISHPAGE_TEXT "The offline hospital system is running on this PC.$\r$\n$\r$\nStaff on other computers and phones in the hospital open:$\r$\n$Addresses$\r$\n$\r$\nNext, open the setup page on this PC and enter the web app login.$\r$\n$\r$\nTurn on BitLocker for this drive, so the patients' data stays private if the PC is stolen."
+!define MUI_FINISHPAGE_TEXT "The offline hospital system is running on this PC.$\r$\n$\r$\nStaff on other computers and phones in the hospital open:$\r$\n$Addresses$\r$\n$\r$\nNext, open Kingdom Hospital on this PC and enter the web app login on the setup page.$\r$\n$\r$\nTurn on BitLocker for this drive, so the patients' data stays private if the PC is stolen."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Open the setup page"
+!define MUI_FINISHPAGE_RUN_TEXT "Open Kingdom Hospital"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenSetupPage
 !define MUI_FINISHPAGE_LINK "Open the staff guide"
 !define MUI_FINISHPAGE_LINK_LOCATION "http://localhost:$Port/guide"
@@ -123,8 +123,13 @@ Function .onInit
 FunctionEnd
 
 Function OpenSetupPage
-  ; Through Explorer, so the browser opens as the person who is signed in to Windows and not with this installer's administrator rights.
-  Exec '"$WINDIR\explorer.exe" "http://localhost:$Port/setup"'
+  ; Through Explorer, so it opens as the person who is signed in to Windows and not with this installer's administrator rights.
+  ${If} ${FileExists} "$INSTDIR\desktop\Kingdom Hospital.exe"
+    ; The program starts on the setup page on a PC that has no web app login yet.
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\desktop\Kingdom Hospital.exe"'
+  ${Else}
+    Exec '"$WINDIR\explorer.exe" "http://localhost:$Port/setup"'
+  ${EndIf}
 FunctionEnd
 
 ; The last line of the tool's install log: what stopped the install, in words. Leaves it on the stack. Uses $R0 to $R3, which nothing keeps.
@@ -156,12 +161,20 @@ Function LastLogLine
   Push $R2
 FunctionEnd
 
-; The "Kingdom Hospital" icon. Give it the path of the shortcut, without its ending, on the stack. The icon opens the system in a window of its own with no
-; address bar, like a program: Microsoft Edge (every Windows 10 and 11 PC has it) and Google Chrome open an address as an app. When neither is there it
-; makes a plain web shortcut, which opens in the PC's usual browser. Uses $0 and $1 and gives them back.
+; The "Kingdom Hospital" icon. Give it the path of the shortcut, without its ending, on the stack. It opens the desktop program. Without the program (it
+; could not be downloaded) it opens the system in a window of its own with no address bar: Microsoft Edge (every Windows 10 and 11 PC has it) and
+; Google Chrome open an address as an app. When neither is there it makes a plain web shortcut, for the PC's usual browser. Uses $0 and $1 and gives them back.
 Function MakeHospitalIcon
   Exch $0
   Push $1
+  ${If} ${FileExists} "$INSTDIR\desktop\Kingdom Hospital.exe"
+    ; The desktop program.
+    Delete "$0.url"
+    CreateShortcut "$0.lnk" "$INSTDIR\desktop\Kingdom Hospital.exe" "" "$INSTDIR\kingdom-hospital.ico" 0 SW_SHOWNORMAL "" "Open the Kingdom Hospital system"
+    Pop $1
+    Pop $0
+    Return
+  ${EndIf}
   ${If} ${FileExists} "$PROGRAMFILES32\Microsoft\Edge\Application\msedge.exe"
     StrCpy $1 "$PROGRAMFILES32\Microsoft\Edge\Application\msedge.exe"
   ${ElseIf} ${FileExists} "$PROGRAMFILES64\Microsoft\Edge\Application\msedge.exe"
@@ -200,6 +213,9 @@ Section "Install"
   Pop $0
   nsExec::ExecToLog 'net.exe stop ${SERVICE_DB} /y'
   Pop $0
+  ; The desktop program, if someone left it open.
+  nsExec::Exec 'taskkill.exe /F /FI "IMAGENAME eq Kingdom Hospital.exe"'
+  Pop $0
 
   ; The program folders are replaced as a whole, so an update leaves no old file behind. The hospital data lives elsewhere and is not touched.
   DetailPrint "Replacing the program files"
@@ -208,6 +224,8 @@ Section "Install"
   RMDir /r "$INSTDIR\sql"
   RMDir /r "$INSTDIR\postgres"
   RMDir /r "$INSTDIR\node"
+  ; The downloaded desktop program in $INSTDIR\desktop stays; only the hospital's own files for it are replaced.
+  RMDir /r "$INSTDIR\desktop-app"
   File /r "${STAGE}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -242,6 +260,14 @@ Section "Install"
   ${EndIf}
   ${If} $Addresses == ""
     StrCpy $Addresses "http://localhost:$Port (this PC only)"
+  ${EndIf}
+
+  ; The desktop program. The system is already installed and working, so a failure here (no internet, say) is said and passed over.
+  DetailPrint "Getting the desktop program (about 150 MB, the first time only). This can take a while on a slow connection."
+  nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\pc\pc.cjs" desktop --program "$INSTDIR" --data "$APPDATA\Kingdom Hospital" --near "$EXEDIR"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONINFORMATION "The hospital system is installed, but the desktop program could not be downloaded.$\r$\n$\r$\nFor now the Kingdom Hospital icon opens the system in a web browser window. When the internet works, run this setup again to get the program." /SD IDOK
   ${EndIf}
 
   CreateDirectory "$SMPROGRAMS\Kingdom Hospital"
@@ -305,6 +331,8 @@ Section "Uninstall"
     StrCpy $R0 " --delete-data"
   ${EndIf}
 
+  nsExec::Exec 'taskkill.exe /F /FI "IMAGENAME eq Kingdom Hospital.exe"'
+  Pop $0
   DetailPrint "Removing the services and the firewall rule"
   nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\pc\pc.cjs" uninstall$R0 --program "$INSTDIR" --data "$APPDATA\Kingdom Hospital"'
   Pop $0
@@ -322,6 +350,11 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\postgres"
   RMDir /r "$INSTDIR\node"
   RMDir /r "$INSTDIR\services"
+  RMDir /r "$INSTDIR\desktop"
+  RMDir /r "$INSTDIR\desktop.new"
+  RMDir /r "$INSTDIR\desktop.old"
+  RMDir /r "$INSTDIR\desktop-app"
+  Delete "$INSTDIR\desktop-pin.json"
   Delete "$INSTDIR\guide.html"
   Delete "$INSTDIR\THIRD-PARTY.txt"
   Delete "$INSTDIR\kingdom-hospital.ico"

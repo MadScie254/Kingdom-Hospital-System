@@ -74,11 +74,12 @@ test("the script deletes only what it installed and holds no secret", () => {
   assert.match(part(script(), /^Section "Uninstall"\s*$/m), /uninstall\$R0 --program "\$INSTDIR" --data "\$APPDATA\\Kingdom Hospital"/, "the data folder is the one the tool names");
 });
 
-test("the finish page opens the setup page through Explorer, so the browser does not run with administrator rights", () => {
+test("the finish page opens the program, or the setup page in the browser, through Explorer, so neither runs with administrator rights", () => {
   const nsi = script();
   const open = part(nsi, /^Function OpenSetupPage\s*$/m);
-  assert.match(open, /\$WINDIR\\explorer\.exe/, "Explorer starts the browser as the person signed in to Windows");
-  assert.match(open, /localhost:\$Port\/setup/);
+  assert.match(open, /\$\{FileExists\} "\$INSTDIR\\desktop\\Kingdom Hospital\.exe"/);
+  assert.match(open, /"\$WINDIR\\explorer\.exe" "\$INSTDIR\\desktop\\Kingdom Hospital\.exe"/, "Explorer starts it as the person signed in to Windows");
+  assert.match(open, /"\$WINDIR\\explorer\.exe" "http:\/\/localhost:\$Port\/setup"/, "without the program, the setup page as before");
   assert.doesNotMatch(nsi, /ExecShell/, "ExecShell from the elevated installer starts the browser as an administrator");
 });
 
@@ -92,6 +93,8 @@ test("the last line of the install log is read whole, whether the line ends in L
 test("the welcome page names the button the person presses", () => {
   const nsi = script();
   assert.match(nsi, /Click Install to begin\./, "the page before the install page has an Install button");
+  assert.doesNotMatch(nsi, /Everything it needs is inside this installer/, "the desktop program is downloaded during the setup");
+  assert.match(nsi, /MUI_WELCOMEPAGE_TEXT [^\n]*desktop program \(about 150 MB\) is downloaded/);
   assert.doesNotMatch(nsi, /Click Next to install/);
 });
 
@@ -104,6 +107,42 @@ test("the installer puts a Kingdom Hospital icon on the desktop and in the Start
   assert.ok(install.indexOf("Call MakeHospitalIcon") > install.indexOf("ReadINIStr $Port"), "after the tool has told which port the system is on");
   assert.match(icon, /"--app=http:\/\/localhost:\$Port\/"/, "its own window with no address bar, on this PC's own address");
   assert.match(icon, /"\$INSTDIR\\kingdom-hospital\.ico"/, "with the hospital's own icon");
+});
+
+test("the installer gets the desktop program once the system is set up, and finishes without it when that fails", () => {
+  const install = part(script(), /^Section "Install"\s*$/m);
+  const get = install.indexOf(`pc.cjs" desktop --program "$INSTDIR" --data "$APPDATA\\Kingdom Hospital" --near "$EXEDIR"'`);
+  assert.ok(get > install.indexOf('pc.cjs" install --program'), "after the install step, which writes the port it needs");
+  assert.ok(install.indexOf("Call MakeHospitalIcon") > get, "before the icon is made, which looks for the program");
+  const afterwards = install.slice(get, install.indexOf("Call MakeHospitalIcon"));
+  assert.match(afterwards, /MessageBox [^\n]*\/SD IDOK/, "the person is told, and a silent install goes on");
+  assert.doesNotMatch(afterwards, /\bAbort\b|SetErrorLevel/, "the hospital system is installed and working");
+});
+
+test("a running desktop program is closed before its files are replaced or removed", () => {
+  const nsi = script();
+  const close = /nsExec::Exec 'taskkill\.exe \/F \/FI "IMAGENAME eq Kingdom Hospital\.exe"'/;
+  const install = part(nsi, /^Section "Install"\s*$/m);
+  const remove = part(nsi, /^Section "Uninstall"\s*$/m);
+  assert.ok(install.search(close) >= 0 && install.search(close) < install.indexOf("File /r"));
+  assert.ok(remove.search(close) >= 0 && remove.search(close) < remove.indexOf("RMDir /r"));
+});
+
+test("an update keeps the downloaded program and replaces the hospital's files; uninstall removes both", () => {
+  const nsi = script();
+  const install = part(nsi, /^Section "Install"\s*$/m);
+  const remove = part(nsi, /^Section "Uninstall"\s*$/m);
+  assert.match(install, /RMDir \/r "\$INSTDIR\\desktop-app"/);
+  assert.doesNotMatch(install, /RMDir \/r "\$INSTDIR\\desktop"/, "150 MB would have to be downloaded again");
+  for (const dir of ["desktop", "desktop-app"]) assert.match(remove, new RegExp(`RMDir /r "\\$INSTDIR\\\\${dir}"`));
+  assert.match(remove, /Delete "\$INSTDIR\\desktop-pin\.json"/);
+});
+
+test("the icon opens the desktop program when it is there", () => {
+  const icon = part(script(), /^Function MakeHospitalIcon\s*$/m);
+  const own = icon.indexOf('${FileExists} "$INSTDIR\\desktop\\Kingdom Hospital.exe"');
+  assert.ok(own >= 0 && own < icon.indexOf("msedge.exe"), "the program comes first, the browser window only without it");
+  assert.match(icon, /CreateShortcut "\$0\.lnk" "\$INSTDIR\\desktop\\Kingdom Hospital\.exe" "" "\$INSTDIR\\kingdom-hospital\.ico"/);
 });
 
 test("the icon uses Microsoft Edge, then Google Chrome, and the PC's usual browser when neither is there", () => {

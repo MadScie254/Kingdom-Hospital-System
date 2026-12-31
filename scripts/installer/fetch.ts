@@ -8,11 +8,12 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import type { DesktopPin } from "../../lib/pc/desktop";
 
 const exec = promisify(execFile);
 
 export type Piece = { package: string; version: string; integrity: string; size: number };
-export type Versions = { installer: string; pieces: { node: Piece; postgres: Piece; winsw: Piece } };
+export type Versions = { installer: string; desktop: DesktopPin; pieces: { node: Piece; postgres: Piece; winsw: Piece } };
 /** The unpacked `package` folder of each piece. */
 export type Pieces = { node: string; postgres: string; winsw: string };
 export type Npm = (args: string[]) => Promise<string>;

@@ -7,6 +7,8 @@
  *   pc/          pc.cjs (the PC tool) and engine.cjs (scripts/offline.ts), both bundled with esbuild
  *   sql/         schema.sql and offline.sql
  *   guide.html, THIRD-PARTY.txt
+ *   desktop-app/  the hospital's own part of the desktop program (lib/desktop), put into Electron on the PC
+ *   desktop-pin.json       which Electron the PC downloads, and its SHA-256
  *   kingdom-hospital.ico   the icon on the desktop and in the Start menu: public/icons/icon-512.png as a Windows icon, 16 to 256 pixels
  *                          (Pillow: Image.open(png).convert("RGBA").save("installer/kingdom-hospital.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]))
  *   tsx scripts/installer/stage.ts [--reuse-build]      (or: npm run installer:stage)
@@ -84,6 +86,8 @@ export async function stageAll(o: StageOptions): Promise<{ files: number; bytes:
   await mkdir(join(out, "services"), { recursive: true });
   await mkdir(join(out, "pc"), { recursive: true });
   await mkdir(join(out, "sql"), { recursive: true });
+  await mkdir(join(out, "desktop-app"), { recursive: true });
+  const versions = JSON.parse(await readFile(join(root, "installer", "versions.json"), "utf8")) as Versions;
 
   await cp(join(pieces.node, "bin", "node.exe"), join(out, "node", "node.exe"));
 
@@ -109,6 +113,13 @@ export async function stageAll(o: StageOptions): Promise<{ files: number; bytes:
   const common: BuildOptions = { bundle: true, platform: "node", format: "cjs", target: "node24", external: ["pg-native"], logLevel: "error", legalComments: "none" };
   await build({ ...common, entryPoints: [join(root, "lib", "pc", "main.ts")], outfile: join(out, "pc", "pc.cjs") });
   await build({ ...common, entryPoints: [join(root, "scripts", "offline.ts")], outfile: join(out, "pc", "engine.cjs") });
+
+  // The desktop program's own part: Electron itself is downloaded on the PC, so it is not bundled in.
+  await build({ ...common, external: ["electron"], entryPoints: [join(root, "lib", "desktop", "main.ts")], outfile: join(out, "desktop-app", "main.js") });
+  const pkg = { name: "kingdom-hospital", productName: "Kingdom Hospital", version: versions.installer, main: "main.js" };
+  await writeFile(join(out, "desktop-app", "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+  await cp(join(root, "installer", "kingdom-hospital.ico"), join(out, "desktop-app", "kingdom-hospital.ico"));
+  await writeFile(join(out, "desktop-pin.json"), JSON.stringify(versions.desktop, null, 2) + "\n");
 
   await cp(join(root, "db", "schema.sql"), join(out, "sql", "schema.sql"));
   await cp(join(root, "db", "offline.sql"), join(out, "sql", "offline.sql"));

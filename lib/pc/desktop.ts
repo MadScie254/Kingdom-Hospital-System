@@ -117,7 +117,7 @@ export async function downloadPinned(pin: DesktopPin, dest: string, log: (line: 
         log(`  stopped: ${why}`);
         continue;
       }
-      if ((await sha256Of(part)) === pin.sha256) return void (await rename(part, dest));
+      if ((await sha256Of(part)) === pin.sha256) return void (await moveWhenFree(part, dest));
       why = "the file that arrived was not the expected one";
       await rm(part, { force: true });
       break; // this address has something else: try the next one
@@ -148,12 +148,25 @@ async function giveName(dir: string, ico: string, brand: (exe: Buffer, ico: Buff
   await rm(from);
 }
 
+/** Windows keeps new files locked for a moment (antivirus reads them), and a folder that holds one cannot be moved. So a move is tried for about a minute. */
+export async function moveWhenFree(from: string, to: string, o: { move?: (from: string, to: string) => Promise<void>; waitMs?: number; tries?: number } = {}): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await (o.move ?? rename)(from, to);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (attempt >= (o.tries ?? 60) || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw e;
+      await new Promise((resolve) => setTimeout(resolve, o.waitMs ?? 1000));
+    }
+  }
+}
+
 async function swap(fresh: string, dir: string): Promise<void> {
   const old = `${dir}.old`;
   try {
     await rm(old, { recursive: true, force: true });
-    if (existsSync(dir)) await rename(dir, old);
-    await rename(fresh, dir);
+    if (existsSync(dir)) await moveWhenFree(dir, old);
+    await moveWhenFree(fresh, dir);
   } catch (e) {
     throw new DesktopError(`The desktop program could not be put in place (${message(e)}). Close Kingdom Hospital if it is open and run the installer again.`);
   }

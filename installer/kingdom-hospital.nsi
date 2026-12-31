@@ -264,7 +264,7 @@ Section "Install"
 
   ; The desktop program. The system is already installed and working, so a failure here (no internet, say) is said and passed over.
   DetailPrint "Getting the desktop program (about 150 MB, the first time only). This can take a while on a slow connection."
-  nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\pc\pc.cjs" desktop --program "$INSTDIR" --data "$APPDATA\Kingdom Hospital" --near "$EXEDIR"'
+  nsExec::ExecToLog '"$INSTDIR\node\node.exe" --use-system-ca "$INSTDIR\pc\pc.cjs" desktop --program "$INSTDIR" --data "$APPDATA\Kingdom Hospital" --near "$EXEDIR"'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONINFORMATION "The hospital system is installed, but the desktop program could not be downloaded.$\r$\n$\r$\nFor now the Kingdom Hospital icon opens the system in a web browser window. When the internet works, run this setup again to get the program." /SD IDOK

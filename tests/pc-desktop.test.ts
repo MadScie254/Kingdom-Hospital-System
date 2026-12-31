@@ -9,7 +9,7 @@ import { join } from "node:path";
 import * as PE from "pe-library";
 import * as ResEdit from "resedit";
 import { brandExe } from "../lib/pc/brand";
-import { DesktopError, type DesktopPin, installDesktop, readDesktopPin } from "../lib/pc/desktop";
+import { DesktopError, type DesktopPin, installDesktop, readDesktopPin, moveWhenFree } from "../lib/pc/desktop";
 import { pcPaths } from "../lib/pc/paths";
 import { zipOf } from "./zip-fixture";
 
@@ -196,4 +196,21 @@ test("the program's own name and icon are written into it", () => {
   const groups = ResEdit.Resource.IconGroupEntry.fromEntries(after.entries);
   assert.equal(groups.length, 1);
   assert.equal(groups[0]!.icons.length, icons.length);
+});
+
+const held = (code: string) => Object.assign(new Error(`${code}: cannot move it`), { code });
+
+test("a folder that Windows still holds is moved once it lets go", async () => {
+  let calls = 0;
+  await moveWhenFree("a", "b", { waitMs: 1, move: async () => { if (++calls < 3) throw held("EPERM"); } });
+  assert.equal(calls, 3);
+});
+
+test("a move that cannot work is not tried again, and a folder that stays held is given up on", async () => {
+  let calls = 0;
+  await assert.rejects(moveWhenFree("a", "b", { waitMs: 1, move: async () => { calls++; throw held("ENOENT"); } }), /ENOENT/);
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(moveWhenFree("a", "b", { waitMs: 1, tries: 5, move: async () => { calls++; throw held("EBUSY"); } }), /EBUSY/);
+  assert.equal(calls, 5);
 });

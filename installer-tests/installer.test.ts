@@ -112,6 +112,7 @@ test("the installer puts a Kingdom Hospital icon on the desktop and in the Start
 test("the installer gets the desktop program once the system is set up, and finishes without it when that fails", () => {
   const install = part(script(), /^Section "Install"\s*$/m);
   const get = install.indexOf(`pc.cjs" desktop --program "$INSTDIR" --data "$APPDATA\\Kingdom Hospital" --near "$EXEDIR"'`);
+  assert.match(install, /node\.exe" --use-system-ca "\$INSTDIR\\pc\\pc\.cjs" desktop /, "the download trusts the certificates Windows trusts, so an antivirus that reads HTTPS does not stop it");
   assert.ok(get > install.indexOf('pc.cjs" install --program'), "after the install step, which writes the port it needs");
   assert.ok(install.indexOf("Call MakeHospitalIcon") > get, "before the icon is made, which looks for the program");
   const afterwards = install.slice(get, install.indexOf("Call MakeHospitalIcon"));

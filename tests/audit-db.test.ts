@@ -44,7 +44,13 @@ describe("audit trail in PostgreSQL", { skip: DB ? false : "set PGTEST_DB to a d
     psql(`create table audit_log (id bigserial primary key, at timestamptz not null default now(), actor text not null, action text not null, collection text, record_id text)`);
     psql(`insert into audit_log (actor, action, collection, record_id) values ('old@kh.test', 'create', 'patients', '1'), ('old@kh.test', 'update', 'patients', '1')`);
     for (const statement of split(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"))) psql(statement);
+    // a login that may read and write but owns nothing, like the hospital PC's cloud login
+    psql(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'audit_it_login') then create role audit_it_login nologin; end if; end $$`);
+    psql(`grant audit_it_login to current_user; grant usage on schema audit_it to audit_it_login; grant select, insert, update, delete on all tables in schema audit_it to audit_it_login; grant usage on all sequences in schema audit_it to audit_it_login`);
   });
+
+  /** Runs as that login. */
+  const asOtherLogin = (...statements: string[]) => psql(["set role audit_it_login", ...statements].join("; "));
 
   test("entries written before the chain existed are chained, in their order, when the schema is applied", async () => {
     const all = rows(`select chain_pos, prev_hash, hash from audit_log order by id`);
@@ -189,6 +195,41 @@ describe("audit trail in PostgreSQL", { skip: DB ? false : "set PGTEST_DB to a d
     assert.equal((await verify("audit_log")).bad, last.chain_pos + 1000);
     psql(`alter table audit_log disable trigger user; delete from audit_log where id = 100000; alter table audit_log enable trigger user`);
     assert.equal((await verify("audit_log")).bad, null);
+  });
+
+  test("a login that does not own the trail cannot switch the recording off or forge a line", () => {
+    const changes = count("audit_changes");
+    const lines = count("audit_log");
+    const quiet = `set app.bulk_load = 'on'`;
+    assert.throws(() => asOtherLogin(quiet, `insert into holidays (data) values ('{"name":"Unrecorded"}')`), /Only the owner of the audit trail/);
+    assert.throws(
+      () => asOtherLogin(quiet, `insert into audit_log (id, at, actor, action, chain_pos, prev_hash, hash) values (100001, '2001-01-01', 'x@kh.test', 'backdated', 999999, 'f', repeat('c', 64))`),
+      /Only the owner of the audit trail/,
+    );
+    assert.equal(count("audit_changes"), changes);
+    assert.equal(count("audit_log"), lines);
+    assert.equal(count(`holidays where data->>'name' = 'Unrecorded'`), 0);
+  });
+
+  test("temporary tables with the trail's names cannot catch the record of a change", async () => {
+    const changes = count("audit_changes");
+    const lines = count("audit_log");
+    asOtherLogin(
+      "create temp table audit_changes (like audit_it.audit_changes including defaults)",
+      "create temp table audit_log (like audit_it.audit_log including defaults)",
+      `insert into holidays (data) values ('{"name":"Seen"}')`,
+    );
+    assert.equal(count("audit_changes"), changes + 1);
+    assert.equal(count("audit_log"), lines + 1);
+    assert.equal((await verify("audit_changes")).bad, null);
+    assert.equal((await verify("audit_log")).bad, null);
+  });
+
+  test("a temporary table with the trail's name does not make a login its owner", () => {
+    assert.throws(
+      () => asOtherLogin("create temp table audit_log (id int)", `set app.bulk_load = 'on'`, `insert into holidays (data) values ('{"name":"Unrecorded"}')`),
+      /Only the owner of the audit trail/,
+    );
   });
 
   test("writes made at the same moment are chained one after another and none is lost to a deadlock", async () => {

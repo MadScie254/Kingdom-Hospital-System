@@ -222,10 +222,20 @@ $$;
 create or replace function audit_changes_hash(r audit_changes) returns text language sql stable as $$
   select encode(sha256(convert_to(jsonb_build_array(r.id, r.chain_pos, trunc(extract(epoch from r.at) * 1000), r.tx, r.actor, r.collection, r.record_id, r.op, r.before, r.after, r.prev_hash)::text, 'UTF8')), 'hex')
 $$;
+-- app.bulk_load lets a restore put rows and sealed lines back as they were. Any login can set it, so it counts only for
+-- the owner of the trail, who could switch these triggers off anyway. Anyone else who sets it is refused.
+create or replace function audit_loading() returns boolean language plpgsql stable as $$
+begin
+  if coalesce(current_setting('app.bulk_load', true), '') <> 'on' then return false; end if;
+  if not pg_has_role(current_user, (select relowner from pg_class where oid = 'audit_log'::regclass), 'usage') then
+    raise exception 'Only the owner of the audit trail may bulk load.' using errcode = '42501';
+  end if;
+  return true;
+end $$;
 -- A line's time, transaction and place in the chain are set here, whatever the insert said. Only a restore, which loads
 -- lines that already happened, keeps theirs. The lock is one for the whole trail and lasts until commit.
 create or replace function audit_log_chain() returns trigger language plpgsql as $$
-declare last record; loading boolean := coalesce(current_setting('app.bulk_load', true), '') = 'on';
+declare last record; loading boolean := audit_loading();
 begin
   if loading and new.hash is not null then return new; end if;
   perform pg_advisory_xact_lock(hashtext('kh_audit'));
@@ -241,7 +251,7 @@ end $$;
 create or replace function audit_changes_chain() returns trigger language plpgsql as $$
 declare last record;
 begin
-  if current_setting('app.bulk_load', true) = 'on' and new.hash is not null then return new; end if;
+  if audit_loading() and new.hash is not null then return new; end if;
   perform pg_advisory_xact_lock(hashtext('kh_audit'));
   select chain_pos, hash into last from audit_changes where chain_pos is not null order by chain_pos desc limit 1;
   new.at := date_trunc('milliseconds', now());
@@ -289,7 +299,7 @@ $$;
 create or replace function audit_record(coll text, rid text, o jsonb, n jsonb) returns void language plpgsql as $$
 declare b jsonb; a jsonb; what text;
 begin
-  if current_setting('app.bulk_load', true) = 'on' then return; end if;
+  if audit_loading() then return; end if;
   if o is null then
     what := 'create'; a := audit_doc(n);
   elsif n is null then
@@ -346,7 +356,7 @@ end $$;
 -- its transaction commits is given one here.
 create or replace function audit_changes_entry() returns trigger language plpgsql as $$
 begin
-  if current_setting('app.bulk_load', true) = 'on' then return null; end if;
+  if audit_loading() then return null; end if;
   if not exists (select 1 from audit_log where tx = new.tx) then
     insert into audit_log (actor, action, collection, record_id) values (new.actor, new.op, new.collection, new.record_id);
   end if;
@@ -356,6 +366,17 @@ do $$ begin
   if not exists (select 1 from pg_trigger where tgname = 'audit_changes_entry' and tgrelid = 'audit_changes'::regclass) then
     create constraint trigger audit_changes_entry after insert on audit_changes deferrable initially deferred for each row execute function audit_changes_entry();
   end if;
+end $$;
+-- A login may make temporary tables, and a temporary table is found before a real one of the same name. Every function
+-- that reads or writes the trail looks in this schema first and temporary tables last, so a login cannot catch the
+-- record in a table of its own.
+do $$
+declare f text;
+begin
+  foreach f in array array['audit_loading()','audit_log_chain()','audit_changes_chain()','audit_record(text,text,jsonb,jsonb)','audit_changes_entry()']
+  loop
+    execute format('alter function %s set search_path = %I, pg_temp', f, current_schema());
+  end loop;
 end $$;
 
 -- Staff check in: the entrance screen (/watch), the phone page (/in) and Human resources, Check in.

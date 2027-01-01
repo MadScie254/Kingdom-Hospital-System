@@ -17,7 +17,7 @@ Connected workflows: an invoice creates its lab requests, discharge creates the 
 
 * **App:** Next.js on Cloudflare Workers through the OpenNext adapter, and on Vercel from the same code. Run staff check in from the Vercel address.
 * **Data:** Neon Postgres, database `kingdom_hospital`, role `kingdom_app`. Each record type is a table of JSON documents (`db/schema.sql`). Numbers that must never repeat (patient record numbers, invoice numbers, SHA claim numbers), one active admission per bed and patient, and non negative stock are enforced by the database.
-* **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie, five failed attempts lock an email for 15 minutes. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
+* **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie. In 15 minutes, five wrong passwords lock one account for the place they came from, thirty from one place stop that place, and fifty on one account lock it everywhere (`lib/server/login-limits.ts`). A password reset by email unlocks. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
 * **API:** `/api/data` loads everything for the signed in user, `/api/records/*` creates, updates and deletes, `/api/actions/*` runs workflows that need several changes at once (invoice, payment, admit, transfer, discharge, pharmacy sale), `/api/hie/*` talks to SHA. Invoices, payments and SHA claims can only change through those workflows. Every change is written to `audit_log` with the user's email, in the same transaction as the change, and `/api/audit` reads it back for the Audit trail screen.
 
 ## Public homepage
@@ -194,7 +194,7 @@ To see what a backup holds, or restore one:
 CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... KV_NAMESPACE_ID=... DATABASE_URL=... npx tsx scripts/restore.ts 2026-11-15
 ```
 
-Add `--yes` to replace the records with that backup, after `npm run db:apply`. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
+Add `--yes` to replace the records with that backup, after `npm run db:apply`. Use the database login that owns the tables, the one `db:apply` uses: the triggers refuse to load records for any other. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
 
 ## On phones
 

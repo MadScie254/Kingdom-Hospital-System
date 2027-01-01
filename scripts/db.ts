@@ -1,16 +1,16 @@
 /* Database tasks for Neon. Usage: DATABASE_URL=... npx tsx scripts/db.ts <apply|seed|admin|clear> */
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
 import { COLLECTIONS } from "../lib/collections";
 import { buildSeed } from "../lib/seed";
 import type { Statement } from "../lib/server/restore-plan";
+import { connect } from "./connect";
 import { clearPlan, seedPlan } from "./db-plan";
 import { split } from "./split-sql";
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("Set DATABASE_URL first."); process.exit(1); }
-const sql = neon(url);
+const sql = connect(url);
 const [cmd = "", ...flags] = process.argv.slice(2);
 
 async function apply() {

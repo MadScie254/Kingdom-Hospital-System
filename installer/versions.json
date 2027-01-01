@@ -1,0 +1,33 @@
+{
+  "installer": "0.2.0",
+  "desktop": {
+    "electron": "45.8.3",
+    "file": "electron-v45.8.3-win32-x64.zip",
+    "sha256": "ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600",
+    "size": 158593296,
+    "urls": [
+      "https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-x64.zip",
+      "https://registry.npmmirror.com/-/binary/electron/45.8.3/electron-v45.8.3-win32-x64.zip"
+    ]
+  },
+  "pieces": {
+    "node": {
+      "package": "node-win-x64",
+      "version": "24.24.0",
+      "integrity": "sha512-3ZX45wc1m2tT3N/wBIqR2WlsmrdjJXJmjx99iR8PeYEdf0ZnYdSGPXITCanxm9fWG9fGSvi7YePeBhoiM4lqvw==",
+      "size": 91081383
+    },
+    "postgres": {
+      "package": "@embedded-postgres/windows-x64",
+      "version": "18.7.0-beta.19",
+      "integrity": "sha512-kDpdkqevQukNc6SLj4X0C97RaDFz2OM5JhxDiDXoAv5R9+AdYZjdNED56aZPuE0z46cCTchna++RBnQph5i7gQ==",
+      "size": 111864414
+    },
+    "winsw": {
+      "package": "node-windows",
+      "version": "1.0.0-beta.8",
+      "integrity": "sha512-uLekXnSeem3nW5escID224Fd0U/1VtvE796JpSpOY+c73Cslz/Qn2WUHRJyPQJEMrNGAy/FMRFjjhh4z1alZTA==",
+      "size": 179675
+    }
+  }
+}

@@ -3,6 +3,7 @@
  * so one kind can never be passed off as another or as a sign-in cookie.
  */
 import { QR_SECONDS, SCAN_SECONDS } from "../../duty/rules";
+import { cookieFlags } from "../../offline/mode";
 
 const enc = new TextEncoder();
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -86,7 +87,7 @@ export const SCREEN_COOKIE = "kh_screen";
 export const PASS_COOKIE = "kh_pass";
 export const cookieOf = (req: Request, name: string) =>
   (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(name + "="))?.slice(name.length + 1) || "";
-export const setCookie = (name: string, value: string, maxAge: number) => `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+export const setCookie = (name: string, value: string, maxAge: number) => `${name}=${value}; Path=/; ${cookieFlags()}; Max-Age=${maxAge}`;
 export const PHONE_MAX_AGE = 365 * 86400;
 export const SCREEN_MAX_AGE = 2 * 365 * 86400;
 export const screenOf = (req: Request) => unseal<{ id: number }>("screen", cookieOf(req, SCREEN_COOKIE));

@@ -8,6 +8,7 @@ import { bestMatch, visibleNav, type NavGroup } from "@/lib/nav";
 import { canOpen, ROLE_LABEL, type Role } from "@/lib/access";
 import { CommandPalette } from "./command-palette";
 import { ForcePassword } from "./force-password";
+import { PcBanner } from "./pc-banner";
 import { loadAll, signOut, useDB, usePending, useStatus, useUser } from "@/lib/store";
 import { Avatar, ToastHost } from "./ui";
 import { Logo } from "./logo";
@@ -223,6 +224,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
           </div>
         </header>
+        <PcBanner admin={role === "admin"} />
         <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-4 sm:px-6 lg:px-5 lg:pb-8"><div key={pathname} className="page-in">{canOpen(role, pathname) ? children : <NoAccess role={role} />}</div></main>
       </div>
       <BottomNav role={role} onMore={() => setMobile(true)} />

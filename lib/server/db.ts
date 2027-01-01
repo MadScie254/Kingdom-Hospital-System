@@ -2,10 +2,16 @@ import { neon } from "@neondatabase/serverless";
 import { ownRowField, type Role } from "../access";
 import { TABLE, type CollectionName, type Row } from "../collections";
 
-export const sql = () => {
+const neonOf = (url: string) => neon(url);
+type NeonSql = ReturnType<typeof neonOf>;
+
+export const sql = (): NeonSql => {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
-  return neon(url);
+  // The PC build talks to its own PostgreSQL. The test is written out here, not through offlinePc(), so the bundler sees
+  // a constant and drops this branch, and the pg driver with it, from the web build.
+  if (process.env.NEXT_PUBLIC_KH_OFFLINE_PC === "1") return (require("./db-pg") as typeof import("./db-pg")).pgConnect(url) as unknown as NeonSql;
+  return neonOf(url);
 };
 export type Sql = ReturnType<typeof sql>;
 

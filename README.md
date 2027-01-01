@@ -17,7 +17,7 @@ Connected workflows: an invoice creates its lab requests, discharge creates the 
 
 * **App:** Next.js on Cloudflare Workers through the OpenNext adapter, and on Vercel from the same code. Run staff check in from the Vercel address.
 * **Data:** Neon Postgres, database `kingdom_hospital`, role `kingdom_app`. Each record type is a table of JSON documents (`db/schema.sql`). Numbers that must never repeat (patient record numbers, invoice numbers, SHA claim numbers), one active admission per bed and patient, and non negative stock are enforced by the database.
-* **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie, five failed attempts lock an email for 15 minutes. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
+* **Sign in:** staff accounts in `app_users`, passwords hashed with bcrypt inside Postgres, signed 12 hour session cookie. In 15 minutes, five wrong passwords lock one account for the place they came from, thirty from one place stop that place, and fifty on one account lock it everywhere (`lib/server/login-limits.ts`). A password reset by email unlocks. Accounts made by an administrator start with a temporary password that must be replaced at first sign in.
 * **API:** `/api/data` loads everything for the signed in user, `/api/records/*` creates, updates and deletes, `/api/actions/*` runs workflows that need several changes at once (invoice, payment, admit, transfer, discharge, pharmacy sale), `/api/hie/*` talks to SHA. Invoices, payments and SHA claims can only change through those workflows. Every change is written to `audit_log` with the user's email, in the same transaction as the change, and `/api/audit` reads it back for the Audit trail screen.
 
 ## Public homepage
@@ -184,6 +184,108 @@ Every response from the Worker, pages, API answers and static files, carries HST
 
 A Content Security Policy is sent in two parts. The enforced part only has directives that cannot break the app (no framing, no plugins, base and form targets limited to this site). The full policy (`default-src 'self'`, so nothing loads from or sends data to another site) is sent as `Content-Security-Policy-Report-Only`, and browsers post violations to `/api/csp-report`, which writes one short line each to the Worker log (at most 30 a minute, page path and blocked origin only). After a normal week of use with no lines, move the full policy to the enforcing header in `lib/security-headers.ts`.
 
+## Offline hospital PC
+
+A second build of the same app, for one always-on Windows PC in the hospital, so the hospital can keep working when the internet is down. The web app (the online hospital system) is not changed by it. The design is in `docs/superpowers/specs/2026-12-28-offline-backup-design.md`.
+
+What is built (stages 1 to 4):
+
+- **Runs on a PC.** `npm run pc:build` makes the PC build (`NEXT_PUBLIC_KH_OFFLINE_PC=1`). It talks to the PC's own PostgreSQL through `DATABASE_URL` (node-postgres, not the Neon driver) and sets its cookies without `Secure`, because the PC serves plain http on the hospital's network. The web build never contains that code.
+- **SHA is left out.** On the PC the SHA screens and calls answer "SHA will soon be available on the offline hospital system" and point to the web app. Billing and everything else stay.
+- **Follows the cloud, read-only.** While the cloud can be reached the PC copies it and refuses every write except sign in and out and the log of who opened a record (which writes only the PC's own audit log), with a banner: "The internet is working. Use the online hospital system (the web app)."
+- **Reserved numbers.** The PC takes a block of patient, invoice and cash-up numbers from the cloud and keeps it, so offline work never reuses a number. When a block runs out the screen says so in plain words and the rest of the work goes on.
+- **Works offline and sends the work back.** When the web app has not answered for 2 minutes the PC takes over by itself (or an administrator presses "Work offline now" and gives their password): everyone signs in with the same email and password and works on the PC as in the web app, except SHA. Every hour it saves a file of the work. When the web app is back (two good looks 30 seconds apart; an outage started by hand ends only when an administrator says so) the PC stops taking work, sends it and goes back to following.
+- **Installs on one Windows PC.** One installer sets up the database, the app, the engine, a setup page for the cloud login and a staff guide, and everything starts with the PC. See "Installing on the hospital PC" below.
+
+### The three modes
+
+| Mode | When | What the PC refuses |
+| --- | --- | --- |
+| following | the web app answers | every write except sign in and out and the log of who opened a record; the banner says to use the web app |
+| offline | the web app is gone, or an administrator started it | what cannot be sent back safely: staff accounts and passwords (creating or changing one, signing up, resetting), e-mail and the check-in administration. SHA answers "will soon be available" in every mode. Everything else works, with numbers from the reserved blocks |
+| returning | the PC is sending its offline work | every write; the banner says to wait, normally for about a minute |
+
+The PC keeps its own audit trail while offline. The ids of records made offline start at 1,000,000,000, so they can never meet one the web app makes.
+
+The PC looks at the web app's robots page every 30 seconds. That page never touches the cloud database, so looking does not keep the database awake (and paid for). The price is that a web app that still answers while its database is down is noticed only at the next copy, up to 15 minutes later by day and up to 2 hours later at night; an administrator can press "Work offline now" at once.
+
+### Sending the work back
+
+The work is read from the PC's own change list and sent in batches of 100 records, each batch one transaction, and marked as sent only after it committed, so a cut connection carries on from the last batch. Each record is compared field by field with what the cloud holds now: a field nobody else changed goes in, and every cloud change is attributed to the person who made it, with "(offline on the hospital PC, <time>)". **The web app wins:** when a field was changed in both places, a record was removed in the web app, or the web app refused a record (a bed taken by someone else), the web app's version is kept and the PC's version goes to **Offline changes to check** on the administration page, with both versions and who made it. A deletion is made only when the record is unchanged in the web app. If the PC takes more record changes while it is sending, it goes round again (up to three times). Then it copies the web app down once more and returns to following. If the web app fails half way, the PC goes back to taking work, says so on the administration page and tries again after 5 minutes (an outage started by hand waits for the administrator to press the button again).
+
+### The administration page
+
+Administrators see **Offline system** in the menu on the PC (the web app has no such page): the mode and since when, the time of the last copy, how many patient, invoice and cash-up numbers are left, the last hourly file, a second folder for that file, **Work offline now**, **Send offline work and go back online**, and the list **Offline changes to check** (write a note and press "Mark as checked" when the change has been looked at or re-entered in the web app).
+
+### The hourly file, and sending a file by hand
+
+While offline the PC saves `offline-changes-YYYYMMDD-HHmm.json` (Nairobi time) every hour into `KH_OFFLINE_DIR` (default `./offline-changes`) and into the second folder set on the administration page, for example a USB stick, keeping the newest three in each. The file holds patient records: keep both folders where only the hospital's staff can read them. If the PC itself is lost, send the file from any computer that can reach the cloud database. Run it once per file; a second run changes no record again but adds its own lines to the audit trail:
+
+```bash
+CLOUD_DATABASE_URL=... npx tsx scripts/offline.ts push-file offline-changes-20261228-1405.json
+```
+
+It prints how many changes went in, how many were already there and how many are to check, and writes the last ones to `<file>.to-check.json`.
+
+`run` replaces `follow` and does everything it does; run only one of them. Besides the two addresses below it reads `KH_ONLINE_URL` (the web app's address, default the live site) and `KH_OFFLINE_DIR` (the folder for the hourly file). The commands read two addresses: `CLOUD_DATABASE_URL` (the web app's database; only read, apart from taking number blocks) and `LOCAL_DATABASE_URL` (the PC's own; refused unless it is on this computer). The two must be different databases. The log shows counts and positions only, never an address or a password.
+
+```bash
+npx tsx scripts/offline.ts setup          # the schema and the PC's own tables
+npx tsx scripts/offline.ts copy           # copy everything from the cloud, then take number blocks
+npx tsx scripts/offline.ts follow         # keep copying what changed; Ctrl+C stops it (add --once for a single cycle)
+npx tsx scripts/offline.ts run            # the engine: follow, take over when the web app is gone, save the hourly file, send the work back (add --once for one look)
+npx tsx scripts/offline.ts push-file <file>   # send a saved file of offline work to the cloud (needs only CLOUD_DATABASE_URL)
+npx tsx scripts/offline.ts check          # catch up, then compare every table with the cloud's and fix what differs
+```
+
+`follow` copies every 15 minutes from 06:00 to 22:00 Nairobi time and every 2 hours at night, tops up the number blocks when less than half is left, and runs the check once a night between 02:00 and 05:00. A copy asks for a full copy again when the PC's position is not in the cloud's change list, when the list has a gap, or when 5,000 or more changes are waiting.
+
+`docs/offline/pc-role.sql` holds the statements for the cloud login the PC uses (`kh_pc`: it reads what the PC copies and takes number blocks; it now also needs write rights, because to send the work done on the PC after an outage it can also add, change and remove records and write audit lines, and nothing else: it cannot read the audit trail's old and new values or change a staff account, a setting, a check-in table or a SHA, mail or reset table). Nothing runs it. It is run in two parts by two logins (the notes at the top of the file say which): a login that may create logins makes `kh_pc`, and the owner of the tables gives it its rights.
+
+### Installing on the hospital PC
+
+**What the installer holds.** One file, `KingdomHospitalOffline-<version>-setup.exe` (about 50 MB), made on Linux with NSIS. Inside: Node.js 24 (`node.exe`), PostgreSQL 18 (the embedded Windows build), the PC build of the app, the engine and the PC tool (`pc.cjs`) bundled with esbuild, the schema files, the Windows service wrapper (WinSW), the staff guide, the hospital's icon and the desktop program's own code (`lib/desktop`). On the PC it puts an icon called Kingdom Hospital on the desktop and in the Start menu. It holds no secret: no `AUTH_SECRET`, no database address and no `.env` file. The PC makes its own secrets when it is installed, and the cloud login is typed into the setup page on the PC. The web app (everything under `app/` and `components/`, its schema and its Worker bundle) is not changed by any of this.
+
+**The desktop program.** The icon opens `Kingdom Hospital.exe`, an [Electron](https://www.electronjs.org) window onto the server on the PC (it holds no data; phones and other computers keep using the browser). Electron is not inside the installer: during the install the PC tool downloads the pinned version (about 150 MB, `desktop` in `installer/versions.json`), uses it only if its SHA-256 matches, unpacks it into `desktop\` and gives it the hospital's name and icon. A copy of the zip placed next to the setup file is used instead. If there is no internet, the install still succeeds and the icon opens the system in a window of Microsoft Edge or Google Chrome (a plain web shortcut when neither is there); running the installer again gets the program. An update keeps the downloaded Electron and replaces only the hospital's own files.
+
+**Building it.** Linux only; Windows is not needed. The two tools are not part of the project and a new container does not have them:
+
+```bash
+apt-get install -y --no-install-recommends nsis p7zip-full
+npm ci
+npm run installer:build    # fetches the Windows pieces from npm (cached in installer/cache), builds the PC app, stages it, runs makensis
+npm run installer:test     # the same steps with checks: the stage, the installer's size and contents, no secret inside, the database set-up
+```
+
+The installer and its checksum (`.sha256`, in `sha256sum -c` form) are written to `dist/`. `npm run installer:test` is separate from `npm test` because it builds the app, downloads about 290 MB (once, then cached) and runs `makensis`; it takes about four minutes. Its database checks need `PGTEST_CLOUD` and `PGTEST_PC` (two local databases, as for the offline tests); without them those checks are skipped. `installer/versions.json` pins the three Windows pieces with their npm integrity hashes and the Electron download with its SHA-256 (it must match the `electron` dev dependency; a test checks it), and holds the installer's version, which is also the file version Windows shows.
+
+**On the PC** (Windows 10 or 11, 64-bit). The installer needs administrator rights, and Windows shows "unknown publisher" once, because the installer is not signed.
+
+- Three Windows services start with the PC, with nobody signed in, as `NT AUTHORITY\NetworkService`: `KingdomHospitalDB` (PostgreSQL), `KingdomHospitalApp` (the app, and in front of it a small web server, the "front", that serves the setup page and the staff guide itself and passes every other request to the app) and `KingdomHospitalEngine` (the engine of "The three modes"). Windows restarts a service that stops.
+- The PC's address is on port 80, or 8080 when 80 is taken. The app listens only inside the PC, and PostgreSQL only on the PC's own address. The firewall rule `KingdomHospitalPC` opens only the PC's port, only to the local subnet, on every network profile.
+- Data is in `C:\ProgramData\Kingdom Hospital`: `config\pc.env` (the PC's settings and the cloud login; only the system, administrators and the services may read it), `data\` (the database), `offline-changes\` (the hourly files) and `logs\`. The programs are in `C:\Program Files\Kingdom Hospital`.
+- The setup page, `http://localhost/setup` (or `:8080`), opens only on the PC itself. The staff guide is at `/guide` on the PC's address.
+
+**First install, update and uninstall.** `docs/offline/first-install.md` is the checklist for the first install: what to see at each step and what to send back if it fails. To update, run the new installer: it keeps the data and the settings, and it stops before it touches anything when the PC is working offline or sending its work. The uninstaller (Windows Settings, Apps) removes the services and the firewall rule, and keeps all the data unless its box "Also delete the hospital data" is ticked and confirmed a second time.
+
+**The PC tool.** `node.exe pc.cjs <command>`, in `C:\Program Files\Kingdom Hospital\pc`, with `--data <folder>` and `--program <folder>` only when they are not the defaults:
+
+| Command | What it does |
+| --- | --- |
+| `install --version <n>` | sets up the PC (the installer runs it; safe to repeat) |
+| `precheck` | may an install go over this PC? Exit code 0 yes, 10 it is working offline, 11 its state could not be read |
+| `desktop [--near <folder>]` | gets the desktop program, or refreshes it after an update (the installer runs it); `--near` looks in that folder for the Electron zip first |
+| `uninstall [--delete-data]` | removes the services and the firewall rule; the data stays unless `--delete-data` is given |
+| `diagnose [--pause]` | saves a diagnostics file on the Desktop: ports, services, the names of the settings, the PC database's state, disk space, who may open what and the end of each log. No passwords |
+| `push-file <file>` | sends a saved file of offline work to the web app |
+| `app`, `engine` | what the app service and the engine service run |
+
+**Still open.**
+
+- The installer and the desktop program have never run on a real Windows PC. The program was run on Linux with the same Electron version, and the Windows download was checked and edited there. The first install is the first real test of the exe, the services, the folder permissions and the firewall rule.
+- The PC's login on the cloud, `kh_pc`, exists on the real database (made on 28 December 2026 from `docs/offline/pc-role.sql`). Its password is not in the repository; it goes only into the PC's setup page.
+- The installer is not published and not signed, and there are no automatic updates. Version 1 serves plain http on the hospital's network.
+
 ## Backups
 
 A Cloudflare cron trigger runs `/api/backup` every night at 21:00 UTC, which is midnight in Nairobi. It copies every record table into Cloudflare KV (`BACKUPS`) and keeps each copy for 35 days. The audit trail only grows, so each night adds just its new lines under `trail/`, and those do not expire. The SHA tables are included once the schema has them: `hie_consents` (needed to carry on with open claims), `hie_events`, and `hie_log` for the last 400 days, which is the record of every call to SHA that DHA can ask to see. The staff check in tables are included the same way. Redeploy the Cloudflare copy after applying the schema, or the nightly backup does not know about them. Settings, Backups shows the history and has a Back up now button. The worker also leaves `cron/last-run`, `cron/last-result` and `cron/last-error` in KV so a failed run can be found.
@@ -194,7 +296,7 @@ To see what a backup holds, or restore one:
 CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... KV_NAMESPACE_ID=... DATABASE_URL=... npx tsx scripts/restore.ts 2026-11-15
 ```
 
-Add `--yes` to replace the records with that backup, after `npm run db:apply`. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
+Add `--yes` to replace the records with that backup, after `npm run db:apply`. Use the database login that owns the tables, the one `db:apply` uses: the triggers refuse to load records for any other. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
 
 ## On phones
 

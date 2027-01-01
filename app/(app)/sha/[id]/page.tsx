@@ -1,4 +1,6 @@
 "use client";
+import { ShaNote } from "@/components/sha-note";
+import { offlinePc } from "@/lib/offline/mode";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -14,7 +16,7 @@ import { ErrorLine, SCENARIO_LABEL, SERVICE_LABEL, Section, timeLeft, useStep } 
 type Json = Record<string, any>;
 const SENT = ["Submitted", "Under review", "Needs action", "Approved", "Sent for payment", "Paid", "Rejected", "Failed to submit", "Closed", "Time barred"];
 
-export default function ClaimPage() {
+function ClaimScreen() {
   const { id } = useParams<{ id: string }>();
   const d = useDB();
   const status = useStatus();
@@ -76,4 +78,8 @@ export default function ClaimPage() {
       {live && <CloseCard claim={claim} />}
     </div>
   );
+}
+
+export default function ClaimPage() {
+  return offlinePc() ? <ShaNote /> : <ClaimScreen />;
 }

@@ -1,5 +1,6 @@
 import { canOpen, type Role } from "./access";
-import { Activity, Ambulance, BarChart3, BedDouble, Building2, CalendarDays, ClipboardList, FlaskConical, HeartPulse, LayoutDashboard, Mail, Pill, Receipt, Settings, ShieldCheck, Siren, Stethoscope, Users, UserCog, Package, Smile, ScanLine, UserCheck, ScrollText, type LucideIcon } from "lucide-react";
+import { offlinePc, shaLabel } from "./offline/mode";
+import { Activity, Ambulance, BarChart3, BedDouble, Building2, CalendarDays, ClipboardList, FlaskConical, HeartPulse, LayoutDashboard, Mail, Pill, Receipt, Settings, ShieldCheck, Siren, Stethoscope, Users, UserCog, Package, Smile, ScanLine, UserCheck, ScrollText, type LucideIcon, CloudOff } from "lucide-react";
 
 export type NavItem = { label: string; href: string; icon: LucideIcon; children?: { label: string; href: string }[] };
 export type NavGroup = { heading: string; items: NavItem[] };
@@ -45,7 +46,7 @@ export const NAV: NavGroup[] = [
     heading: "Finance",
     items: [
       { label: "Billing", href: "/billing", icon: Receipt, children: [{ label: "Invoices", href: "/billing" }, { label: "New invoice", href: "/billing/new" }, { label: "Service items", href: "/billing/items" }, { label: "Cash-up", href: "/billing/cash-up" }, { label: "Expenses", href: "/billing/expenses" }] },
-      { label: "SHA claims", href: "/sha", icon: ShieldCheck },
+      { label: shaLabel(), href: "/sha", icon: ShieldCheck },
       { label: "Reports", href: "/reports", icon: BarChart3 },
     ],
   },
@@ -55,6 +56,7 @@ export const NAV: NavGroup[] = [
       { label: "Human resources", href: "/hr", icon: UserCog, children: [{ label: "Staff", href: "/hr" }, { label: "Nurses", href: "/hr/nurses" }, { label: "Attendance", href: "/hr/attendance" }, { label: "Check in", href: "/hr/duty" }] },
       { label: "Staff accounts", href: "/staff", icon: UserCheck },
       { label: "Audit trail", href: "/audit", icon: ScrollText },
+      ...(offlinePc() ? [{ label: "Offline system", href: "/offline", icon: CloudOff }] : []),
       { label: "Communications", href: "/communications", icon: Mail },
       { label: "Settings", href: "/settings", icon: Settings },
     ],

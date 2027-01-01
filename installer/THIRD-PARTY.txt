@@ -1,0 +1,21 @@
+Kingdom Hospital offline PC: third-party software shipped in the installer
+
+Node.js 24.24.0 (MIT licence)
+  Windows build, packaged on npm as node-win-x64 (https://github.com/aredridel/node-bin-gen)
+  Project: https://nodejs.org   Licence: https://github.com/nodejs/node/blob/main/LICENSE
+
+PostgreSQL 18.7 (PostgreSQL licence)
+  Windows binaries, packaged on npm as @embedded-postgres/windows-x64 18.7.0-beta.19 (MIT, https://github.com/leinelissen/embedded-postgres)
+  Project: https://www.postgresql.org   Licence: https://www.postgresql.org/about/licence/
+
+WinSW 1.x, the Windows service wrapper (MIT licence)
+  Taken from the npm package node-windows 1.0.0-beta.8 (MIT, https://github.com/coreybutler/node-windows)
+  Project: https://github.com/winsw/winsw
+
+Electron 45.8.3 (MIT licence), with Chromium and its components: the desktop program.
+  Not part of this installer: the PC downloads it from https://github.com/electron/electron/releases during the install. Its licence
+  files (LICENSE and LICENSES.chromium.html) are unpacked with it in the desktop folder.
+  resedit and pe-library (MIT, https://github.com/jet2jet/resedit-js), inside pc\pc.cjs, write the hospital's name and icon into it.
+
+The application's own npm dependencies (Next.js, React, pg and others) keep their own licences,
+listed on https://www.npmjs.com under each package name.

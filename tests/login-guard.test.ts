@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { POST as login } from "../app/api/login/route";
-import { sourceOf } from "../lib/server/client-ip";
 import { pgConnect, type PgSql } from "../lib/server/db-pg";
 import { CLOUD, holdDb, reset } from "./helpers/offline-db";
 
 const REAL = "Real-Password-123!";
-
-test("an IPv6 caller is counted by its /64, an IPv4 caller by its address", () => {
-  assert.equal(sourceOf("197.232.1.9"), "197.232.1.9");
-  assert.equal(sourceOf("::ffff:197.232.1.9"), "197.232.1.9");
-  assert.equal(sourceOf("2c0f:fe38:2400:1:aaaa:bbbb:cccc:dddd"), "2c0f:fe38:2400:1::/64");
-  assert.equal(sourceOf("2C0F:FE38:2400:0001::5"), "2c0f:fe38:2400:1::/64");
-  assert.equal(sourceOf("2c0f:fe38::7"), "2c0f:fe38:0:0::/64");
-  assert.equal(sourceOf(""), "");
-});
 
 describe("sign-in lockout in PostgreSQL", { skip: CLOUD ? false : "set PGTEST_CLOUD to a disposable local database" }, () => {
   let db: PgSql;

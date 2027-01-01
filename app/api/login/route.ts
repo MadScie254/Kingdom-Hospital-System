@@ -3,34 +3,13 @@ import { cleanWho, ipOf, logEvent } from "@/lib/server/audit-events";
 import { sourceOf } from "@/lib/server/client-ip";
 import { sql } from "@/lib/server/db";
 import { handle, HttpError, ok, readBody } from "@/lib/server/http";
-
-/** Wrong passwords allowed in 15 minutes: for one account from one place, from one place whatever the account, and for one account from everywhere. */
-const PER_ACCOUNT_AND_PLACE = 5;
-const PER_PLACE = 30;
-const PER_ACCOUNT = 50;
-
-const RECENT = `select count(*) from login_attempts where ok = false and at > now() - interval '15 minutes'`;
+import { takeTry } from "@/lib/server/login-limits";
 
 export const POST = handle(async (req) => {
   const { email, password } = await readBody<{ email?: string; password?: string }>(req);
   if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) throw new HttpError(400, "Enter your email and password.");
   const s = sql();
-  const who = email.slice(0, 200);
-  const from = sourceOf(ipOf(req));
-  // A try is written down as a failure before the password is looked at, one caller at a time. Tries sent all at once
-  // would otherwise each find the same count and all be let through.
-  const [, , taken] = await s.transaction([
-    s.query(`select pg_advisory_xact_lock(hashtext('kh_login:' || lower($1::text)))`, [who]),
-    s.query(`select pg_advisory_xact_lock(hashtext('kh_login_from:' || $1::text))`, [from]),
-    s.query(
-      `insert into login_attempts (email, ip, ok) select $1::text, $2::text, false
-       where (${RECENT} and lower(email) = lower($1::text) and ip = $2::text) < ${PER_ACCOUNT_AND_PLACE}
-         and ($2::text = '' or (${RECENT} and ip = $2::text) < ${PER_PLACE})
-         and (${RECENT} and lower(email) = lower($1::text)) < ${PER_ACCOUNT}
-       returning id`,
-      [who, from],
-    ),
-  ]);
+  const [, , taken] = await s.transaction(takeTry(s, email.slice(0, 200), sourceOf(ipOf(req))));
   const event = (action: string, extra: { actor?: string; recordId?: number; detail?: string } = {}, onceInMinutes?: number) =>
     logEvent(s, { actor: extra.actor || cleanWho(email), action, collection: "session", recordId: extra.recordId, detail: [extra.detail, ipOf(req) && `from ${ipOf(req)}`].filter(Boolean).join(" ") || null }, { onceInMinutes });
   if (!taken.length) {

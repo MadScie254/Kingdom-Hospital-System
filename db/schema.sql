@@ -59,6 +59,9 @@ create table if not exists login_attempts (
   id bigserial primary key, email text not null, ok boolean not null, at timestamptz not null default now()
 );
 create index if not exists login_attempts_idx on login_attempts (lower(email), at desc);
+-- Where the try came from (an IPv6 caller by its /64), so that one place can neither lock everyone out nor try without end.
+alter table login_attempts add column if not exists ip text not null default '';
+create index if not exists login_attempts_ip_idx on login_attempts (ip, at desc);
 
 create table if not exists audit_log (
   id bigserial primary key, at timestamptz not null default now(),

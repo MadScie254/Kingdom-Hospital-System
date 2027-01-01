@@ -296,7 +296,7 @@ To see what a backup holds, or restore one:
 CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... KV_NAMESPACE_ID=... DATABASE_URL=... npx tsx scripts/restore.ts 2026-11-15
 ```
 
-Add `--yes` to replace the records with that backup, after `npm run db:apply`. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
+Add `--yes` to replace the records with that backup, after `npm run db:apply`. Use the database login that owns the tables, the one `db:apply` uses: the triggers refuse to load records for any other. The audit trail is never emptied: lines the database is missing are added back from `trail/`, lines it has are left alone, and the restore writes a line of its own. The copies hold password hashes and patient data, including what records held before each change, so treat access to the Cloudflare account like access to the records.
 
 ## On phones
 
